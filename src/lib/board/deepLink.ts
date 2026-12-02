@@ -75,3 +75,6 @@ export function clearOpenHrParam() {
   url.searchParams.delete("openHr");
   window.history.replaceState(null, "", url.pathname + url.search + url.hash);
 }
+
+/** Ouvre une enquête RH dans la fenêtre de réponse (HrPulsePrompt) : detail = id de l'enquête. Lien direct : /?openSurvey=<id>. */
+export const OPEN_SURVEY = "board:open-survey";

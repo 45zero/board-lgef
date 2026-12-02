@@ -60,6 +60,8 @@ function openLink(n: EmailNotification): { label: string; url: string } {
       return { label: "Voir le transfert", url: `${site}/?app=transfer${typeof n.data?.transfer_id === "string" ? `&openTransfer=${n.data.transfer_id}` : ""}` };
     case "tournament_message":
       return { label: "Ouvrir le dossier", url: `${site}/?app=tournois${typeof n.data?.tournoi_id === "string" ? `&openTournoi=${n.data.tournoi_id}` : ""}` };
+    case "hr_survey":
+      return { label: "Répondre à l'enquête", url: `${site}/${typeof n.data?.survey === "string" ? `?openSurvey=${n.data.survey}` : ""}` };
     case "registration_response":
       return { label: "Voir les inscriptions", url: `${site}/?app=inscription` };
     case "card_assigned":

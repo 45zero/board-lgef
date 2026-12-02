@@ -7,6 +7,7 @@ import { useOpenEvent } from "@/components/board/calendar/EventOpener";
 import { useOpenTeamCard } from "@/components/board/team/TeamCardOpener";
 import { openSupport } from "@/lib/board/supportContext";
 import { OPEN_DISCUSSION, discussionOfNotification } from "@/lib/board/discussions";
+import { OPEN_SURVEY } from "@/lib/board/deepLink";
 
 const ago = (iso: string) => {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -47,6 +48,10 @@ export function NotificationBell({ variant = "desktop" }: { variant?: "desktop" 
     } else if (n.data?.team_card_id) {
       setOpen(false);
       openTeamCard(n.data.team_card_id);
+    } else if (n.data?.survey && /^[0-9a-f-]{36}$/.test(n.data.survey)) {
+      // Enquête RH : ouverte dans la fenêtre de réponse (HrPulsePrompt), sans changer de module.
+      setOpen(false);
+      window.dispatchEvent(new CustomEvent(OPEN_SURVEY, { detail: n.data.survey }));
     } else if (n.event_id) {
       setOpen(false);
       void openEvent(n.event_id);

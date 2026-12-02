@@ -22,12 +22,13 @@ import {
   type InterviewSummary,
 } from "@/lib/hr/types";
 import { Field, PersonAvatar, StatusPill, Steps, inputCls, kicker, useToast } from "@/components/board/hr/ui";
+import { PersonSurveys } from "@/components/board/hr/PersonSurveys";
 
 // Dossier d'une personne : fiche RH, classement par année, documents permanents, fiches de paie,
 // entretiens. Droits calculés côté serveur (Dossier.rights) ; fichiers envoyés directement au
 // stockage privé par lien signé (startHrUpload → envoi → confirmHrUpload).
 
-type Tab = "annees" | "permanents" | "paie" | "entretiens";
+type Tab = "annees" | "permanents" | "paie" | "entretiens" | "enquetes";
 
 const fmtDay = (d: string | null) => (d ? new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : "");
 
@@ -111,6 +112,7 @@ export function DossierView({ personId, onBack, onOpenInterview, refreshKey }: {
     { id: "permanents", label: "Documents permanents", count: permanents.length, show: true },
     { id: "paie", label: "Fiches de paie", count: pays.length, show: rights.seePay },
     { id: "entretiens", label: "Entretiens", count: interviews.length, show: true },
+    { id: "enquetes", label: "Enquêtes", show: true },
   ];
 
   return (
@@ -168,6 +170,7 @@ export function DossierView({ personId, onBack, onOpenInterview, refreshKey }: {
         {shownTab === "entretiens" && (
           <InterviewsTab interviews={interviews} canCreate={rights.createInterview} isSelf={rights.isSelf} employee={person.employee} due={due} creating={creating} onCreate={(k) => void newInterview(k)} onOpen={onOpenInterview} />
         )}
+        {shownTab === "enquetes" && <PersonSurveys personId={person.id} isSelf={rights.isSelf} />}
       </div>
 
       {upload && (

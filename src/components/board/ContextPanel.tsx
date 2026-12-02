@@ -12,6 +12,7 @@ import { useOpenTeamCard } from "@/components/board/team/TeamCardOpener";
 import { readCache, writeCache } from "@/lib/board/localCache";
 import { EVENT_TYPE_TO_ORG } from "@/lib/board/calendar";
 import { ORG_COLORS, ORG_LABELS } from "@/lib/board/tokens";
+import { OPEN_SURVEY } from "@/lib/board/deepLink";
 
 // Récapitulatif (colonne de droite de l'accueil, des Mails et du Calendrier) : événements du jour,
 // mes cartes de l'Espace Team à traiter (« + » : nouvelle carte dans un de mes tableaux ;
@@ -206,6 +207,7 @@ export function ContextPanel({ widgets, onClose }: { widgets: ContextPanelWidget
                     const chat = discussionOfNotification(n);
                     if (chat) window.dispatchEvent(new CustomEvent(OPEN_DISCUSSION, { detail: chat }));
                     else if (n.data?.team_card_id) openCard(n.data.team_card_id);
+                    else if (n.data?.survey && /^[0-9a-f-]{36}$/.test(n.data.survey)) window.dispatchEvent(new CustomEvent(OPEN_SURVEY, { detail: n.data.survey }));
                     else if (n.event_id) void openEvent(n.event_id);
                     else if (n.data?.transfer_id && /^[0-9a-f-]{36}$/.test(n.data.transfer_id)) window.location.assign(`/?app=transfer&openTransfer=${n.data.transfer_id}`);
                     else if (n.data?.tournoi_id && /^[0-9a-f-]{36}$/.test(n.data.tournoi_id)) window.location.assign(`/?app=tournois&openTournoi=${n.data.tournoi_id}`);

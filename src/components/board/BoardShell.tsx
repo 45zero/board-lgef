@@ -31,6 +31,7 @@ import { BOARD_APPS } from "@/lib/board/tokens";
 import { BackgroundTasksPanel } from "./BackgroundTasksPanel";
 import { InstallNotificationsPrompt } from "./InstallNotificationsPrompt";
 import { ProfileCompletionPrompt } from "./ProfileCompletionPrompt";
+import { HrPulsePrompt } from "./hr/HrPulsePrompt";
 import { VersionWatcher } from "./VersionWatcher";
 import { ModuleAccessModal } from "./modules/ModuleAccessModal";
 import { canShowModule, useVisibleModules } from "@/hooks/board/useVisibleModules";
@@ -160,6 +161,7 @@ export function BoardShell() {
         <BackgroundTasksPanel mobile />
         <InstallNotificationsPrompt mobile />
         <ProfileCompletionPrompt />
+        <HrPulsePrompt />
         <VersionWatcher />
       </>
     );
@@ -234,6 +236,7 @@ export function BoardShell() {
       <BackgroundTasksPanel />
       <InstallNotificationsPrompt />
       <ProfileCompletionPrompt />
+      <HrPulsePrompt />
       <VersionWatcher />
 
       {accessOpen && <ModuleAccessModal initialModuleId={app} onClose={() => setAccessOpen(false)} />}

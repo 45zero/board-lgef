@@ -9,12 +9,13 @@ import { KIND_LABELS, KIND_SHORT } from "@/lib/hr/forms";
 import { proDue, type HrHome, type HrPersonCard } from "@/lib/hr/types";
 import { DossierView } from "@/components/board/hr/DossierView";
 import { InterviewEditor } from "@/components/board/hr/InterviewEditor";
+import { SurveysTab } from "@/components/board/hr/SurveysTab";
 import { PersonAvatar, StatusPill, kicker } from "@/components/board/hr/ui";
 
 // Effectif : « Mon espace » (mon dossier), « Mes N-1 » (le dossier de chacun d'un clic), « Tout
-// l'effectif » (comptes Accès RH) et, pour les N+1 et administrateurs, « Coûts » (l'écran historique).
+// l'effectif » (comptes Accès RH), « Enquêtes » (satisfaction RH) et, pour les N+1 et administrateurs, « Coûts » (l'écran historique).
 
-type Tab = "moi" | "equipe" | "couts";
+type Tab = "moi" | "equipe" | "enquetes" | "couts";
 type Filter = "all" | "annual" | "sign" | "pro";
 
 export function HrSpace({ costs }: { costs: ReactNode }) {
@@ -104,6 +105,7 @@ export function HrSpace({ costs }: { costs: ReactNode }) {
   const tabs: { id: Tab; label: string; show: boolean }[] = [
     { id: "equipe", label: home.me.hasReports ? "Mes N-1" : "Effectif", show: showTeam },
     { id: "moi", label: "Mon espace", show: true },
+    { id: "enquetes", label: "Enquêtes", show: true },
     { id: "couts", label: "Coûts", show: showCosts },
   ];
   const year = new Date(now).getFullYear();
@@ -142,6 +144,7 @@ export function HrSpace({ costs }: { costs: ReactNode }) {
 
       <div className="min-h-0 flex-1">
         {shownTab === "couts" && costs}
+        {shownTab === "enquetes" && <SurveysTab />}
 
         {shownTab === "moi" && (
           <div className="flex h-full min-h-0 flex-col gap-2">
