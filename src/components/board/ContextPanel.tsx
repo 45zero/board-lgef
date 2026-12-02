@@ -209,6 +209,7 @@ export function ContextPanel({ widgets, onClose }: { widgets: ContextPanelWidget
                     else if (n.event_id) void openEvent(n.event_id);
                     else if (n.data?.transfer_id && /^[0-9a-f-]{36}$/.test(n.data.transfer_id)) window.location.assign(`/?app=transfer&openTransfer=${n.data.transfer_id}`);
                     else if (n.data?.tournoi_id && /^[0-9a-f-]{36}$/.test(n.data.tournoi_id)) window.location.assign(`/?app=tournois&openTournoi=${n.data.tournoi_id}`);
+                    else if (n.data?.hr && /^(interview|dossier):[0-9a-f-]{36}$/.test(n.data.hr)) window.location.assign(`/?app=effectif&openHr=${n.data.hr}`);
                   }}
                   className="flex w-full gap-2 pr-5 text-left"
                 >

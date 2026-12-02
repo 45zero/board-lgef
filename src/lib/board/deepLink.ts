@@ -59,3 +59,19 @@ export function clearOpenMailAccountParam() {
   url.searchParams.delete("mailAccount");
   window.history.replaceState(null, "", url.pathname + url.search + url.hash);
 }
+
+/** Dossier ou entretien à ouvrir dans Effectif (/?app=effectif&openHr=interview:<id> | dossier:<id>, notifications RH). */
+export function readOpenHrParam(): { kind: "interview" | "dossier"; id: string } | null {
+  if (typeof window === "undefined") return null;
+  const v = new URL(window.location.href).searchParams.get("openHr") ?? "";
+  const m = v.match(/^(interview|dossier):([0-9a-f-]{36})$/);
+  return m ? { kind: m[1] as "interview" | "dossier", id: m[2] } : null;
+}
+
+export function clearOpenHrParam() {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("openHr")) return;
+  url.searchParams.delete("openHr");
+  window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+}

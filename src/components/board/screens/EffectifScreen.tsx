@@ -22,8 +22,10 @@ import {
   type StaffPerson,
 } from "@/lib/board/staff";
 import { AmountInput } from "@/components/board/staff/AmountInput";
+import { HrSpace } from "@/components/board/hr/HrSpace";
 
-// Effectif : mes N-1 (tout l'effectif pour un administrateur), le forfait des prestataires, leurs
+// Effectif : dossiers salariés et entretiens (HrSpace : « Mes N-1 », « Mon espace ») et, onglet
+// « Coûts », mes N-1 (tout l'effectif pour un administrateur), le forfait des prestataires, leurs
 // interventions et ce qu'elles coûtent, mois par mois. « Engagé » : sollicitations confirmées ;
 // « prévisionnel » : captations proposées, réponse attendue.
 
@@ -40,6 +42,10 @@ const STATUS_TONES: Record<string, string> = {
 const monthOf = (iso: string) => new Date(iso).getMonth();
 
 export function EffectifScreen() {
+  return <HrSpace costs={<CostsView />} />;
+}
+
+function CostsView() {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth());

@@ -190,6 +190,8 @@ function UserEditor({
   const togglePole = (p: Pole) =>
     setSlugs((prev) => (hasPole(p) ? prev.filter((slug) => !p.slugs.includes(slug)) : [...prev.filter((slug) => !p.slugs.includes(slug)), ...p.slugs]));
   const ged = specialties.find((s) => s.slug === "access-ged");
+  // Accès RH (sql/2026-12-02_dossiers_salaries.sql) : dossiers de tout l'effectif, dépôt des fiches de paie.
+  const rh = specialties.find((s) => s.slug === "access-rh");
 
   const save = async () => {
     setBusy(true);
@@ -322,10 +324,11 @@ function UserEditor({
         </div>
       </div>
 
-      {ged && (
+      {(ged || rh) && (
         <div>
           <div className={sectionTitle}>Accès</div>
-          {checkbox(ged, "Accès comptabilité (GED)")}
+          {ged && checkbox(ged, "Accès comptabilité (GED)")}
+          {rh && checkbox(rh, "Accès RH — voit le dossier de tout l'effectif et dépose les fiches de paie")}
         </div>
       )}
 

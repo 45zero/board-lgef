@@ -86,7 +86,7 @@ export const BOARD_APPS: BoardApp[] = [
   { id: "cartographie", label: "Cartographie", kicker: "CLUBS DU GRAND EST" },
   { id: "fief", label: "FIEF", kicker: "RÉSEAU FÉMININ" },
   { id: "frais", label: "Frais", kicker: "NOTES DE FRAIS" },
-  { id: "effectif", label: "Effectif", kicker: "N-1 & COÛTS" },
+  { id: "effectif", label: "Effectif", kicker: "DOSSIERS & N-1" },
   { id: "compta", label: "Compta", kicker: "FACTURATION" },
   { id: "audiovisuel", label: "Audiovisuel", kicker: "COUVERTURE MEDIA" },
   { id: "communication", label: "Communication", kicker: "PLAN DE COM" },

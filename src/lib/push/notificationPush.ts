@@ -54,6 +54,9 @@ const PUSHED: Record<string, { icon: PushIcon; route: string }> = {
   director_declined: EVENT,
   // Remise de photos / vidéos : relances du N+1, réponses, nouvelle date (hors catégorie : toujours envoyées).
   media_delivery: EVENT,
+  // Dossiers salariés : entretien à signer / signé, nouvelle fiche de paie (lien précisé par routeOf).
+  hr_interview: { icon: "ic_stat_lgef", route: "/?app=effectif" },
+  hr_document: { icon: "ic_stat_lgef", route: "/?app=effectif" },
   account_request: { icon: "ic_stat_lgef", route: "/" },
   delegation: { icon: "ic_stat_lgef", route: "/" },
   support_ticket: { icon: "ic_stat_lgef", route: "/" },
@@ -64,6 +67,8 @@ const PUSHED: Record<string, { icon: PushIcon; route: string }> = {
 function routeOf(n: { type: string; event_id: string | null; data: unknown }, fallback: string) {
   const chat = discussionOfNotification(n);
   if (chat) return `/?openChat=${chat.kind}:${chat.id}`;
+  const hr = (n.data as { hr?: unknown } | null)?.hr;
+  if (typeof hr === "string" && /^(interview|dossier):[0-9a-f-]{36}$/.test(hr)) return `/?app=effectif&openHr=${hr}`;
   if (fallback !== "event") return fallback;
   const eventId = n.event_id ?? ((n.data as { event_id?: unknown } | null)?.event_id as string | undefined);
   return eventId ? `/?openEvent=${eventId}` : "/";
