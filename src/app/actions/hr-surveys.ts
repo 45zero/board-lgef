@@ -382,3 +382,52 @@ export const getPersonSurveys = async (personId: string) =>
         return { ...x, surveyTitle: s.title, questions: s.questions, periodLabel: periodLabel(s, x.period) };
       });
   });
+
+/* ---------- Notifier une personne (tests, relance) ---------- */
+
+export type SurveyTarget = { id: string; name: string; avatarUrl: string | null; inAudience: boolean; answered: boolean };
+
+/** Personnes à qui envoyer l'enquête : dans le public ou non, a déjà répondu pour la période en cours. */
+export const listSurveyTargets = async (surveyId: string) =>
+  toResult(async (): Promise<SurveyTarget[]> => {
+    if (!isUuid(surveyId)) throw new Error("Enquête inconnue.");
+    const v = await hrViewer();
+    requireRh(v);
+    const survey = (await allSurveys(v.service)).find((s) => s.id === surveyId);
+    if (!survey) throw new Error("Enquête introuvable.");
+    const period = currentPeriod(survey);
+    const db = hrDb(v.service);
+    const [{ data: profiles }, salaried, { data: resp }, { data: part }] = await Promise.all([
+      v.service.from("profiles").select("id, first_name, last_name, email, avatar_url"),
+      salariedIds(v.service),
+      db.from("hr_survey_responses").select("user_id").eq("survey_id", surveyId).eq("period", period).not("user_id", "is", null),
+      db.from("hr_survey_participation").select("user_id").eq("survey_id", surveyId).eq("period", period),
+    ]);
+    const answered = new Set([...((resp ?? []) as { user_id: string }[]), ...((part ?? []) as { user_id: string }[])].map((r) => r.user_id));
+    return (profiles ?? [])
+      .map((p) => ({ id: p.id, name: nameOf(p), avatarUrl: p.avatar_url, inAudience: survey.audience === "all" || salaried.has(p.id), answered: answered.has(p.id) }))
+      .sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  });
+
+/** Envoie l'invitation (notification, push, e-mail selon ses réglages) à une seule personne du public. */
+export const notifySurveyUser = async (surveyId: string, userId: string) =>
+  toResult(async () => {
+    if (!isUuid(surveyId) || !isUuid(userId)) throw new Error("Paramètres invalides.");
+    const v = await hrViewer();
+    requireRh(v);
+    const survey = (await allSurveys(v.service)).find((s) => s.id === surveyId);
+    if (!survey) throw new Error("Enquête introuvable.");
+    if (!isOpen(survey)) throw new Error("L'enquête n'est pas ouverte aujourd'hui (fermée, programmée ou terminée).");
+    if (survey.audience === "salaries" && !(await salariedIds(v.service)).has(userId)) {
+      throw new Error("Cette personne n'est pas salariée : elle ne verrait pas l'enquête. Passez le public à « Tous les utilisateurs » ou cochez Salarié dans sa fiche.");
+    }
+    const { error } = await v.service.rpc("create_notification", {
+      p_user_id: userId,
+      p_type: "hr_survey" as never,
+      p_title: `📊 ${survey.title}`,
+      p_message: "Les RH vous invitent à répondre : une minute suffit.",
+      p_actor_name: v.name,
+      p_data: { survey: survey.id },
+    });
+    if (error) throw new Error(error.message);
+  });

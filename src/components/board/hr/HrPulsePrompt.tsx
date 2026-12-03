@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Lock, X } from "lucide-react";
 import { getPendingSurveys, submitSurveyResponse, type PendingSurvey } from "@/app/actions/hr-surveys";
 import { unwrap } from "@/lib/board/actionResult";
@@ -10,26 +10,11 @@ import { ChoiceInput, LevelStyle, SmileyInput, StarInput } from "@/components/bo
 
 // Enquêtes RH : formulaire de réponse (aussi dans Effectif → Enquêtes) et fenêtre d'invitation au
 // lancement du board, pour tout le monde (l'enquête peut viser des personnes sans accès à Effectif).
-// « Plus tard » vaut pour la session du navigateur. Une notification « hr_survey » ou le lien
-// /?openSurvey=<id> ouvre l'enquête directement (événement OPEN_SURVEY).
+// Insistante tant que la personne n'a pas répondu : elle s'ouvre à chaque chargement du board et à
+// chaque changement de module ; fermée (« Plus tard »), elle revient 5 minutes après. Une notification
+// « hr_survey » ou le lien /?openSurvey=<id> ouvre l'enquête directement (événement OPEN_SURVEY).
 
-
-const LATER_KEY = "board-lgef:hr-survey-later";
-
-const laterIds = (): string[] => {
-  try {
-    return JSON.parse(window.sessionStorage.getItem(LATER_KEY) ?? "[]");
-  } catch {
-    return [];
-  }
-};
-const remember = (ids: string[]) => {
-  try {
-    window.sessionStorage.setItem(LATER_KEY, JSON.stringify([...new Set([...laterIds(), ...ids])]));
-  } catch {
-    // Stockage indisponible : la fenêtre se ferme simplement.
-  }
-};
+const SNOOZE_MS = 5 * 60 * 1000;
 
 export function SurveyAnswerCard({ pending, onDone, onLater, framed = true }: { pending: PendingSurvey; onDone: (score: number | null) => void; onLater?: () => void; framed?: boolean }) {
   const { survey } = pending;
@@ -140,14 +125,16 @@ export function SurveyAnswerCard({ pending, onDone, onLater, framed = true }: { 
 }
 
 /** Fenêtre d'invitation : enquêtes à remplir, l'une après l'autre. */
-export function HrPulsePrompt() {
+export function HrPulsePrompt({ app }: { app?: string }) {
   const [queue, setQueue] = useState<PendingSurvey[]>([]);
+
+  const snoozedUntil = useRef(0);
+  const timer = useRef<number | null>(null);
 
   const load = useCallback(async (only?: string) => {
     const r = await getPendingSurveys().catch(() => null);
-    if (!r?.ok) return; // tables pas encore créées, non connecté… : rien à proposer
-    const skip = only ? [] : laterIds();
-    setQueue(r.data.filter((p) => (only ? p.survey.id === only : !skip.includes(p.survey.id))));
+    if (!r?.ok) return; // non connecté, erreur passagère… : rien à proposer
+    setQueue(r.data.filter((p) => !only || p.survey.id === only));
   }, []);
 
   useEffect(() => {
@@ -159,21 +146,34 @@ export function HrPulsePrompt() {
       window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     }
     // Laisse le board (et les autres invitations) s'afficher d'abord.
-    const timer = window.setTimeout(() => void load(linked), linked ? 300 : 4000);
+    const first = window.setTimeout(() => void load(linked), linked ? 300 : 4000);
     const onOpen = (e: Event) => void load((e as CustomEvent<string>).detail);
     window.addEventListener(OPEN_SURVEY, onOpen);
     return () => {
-      window.clearTimeout(timer);
+      window.clearTimeout(first);
+      if (timer.current) window.clearTimeout(timer.current);
       window.removeEventListener(OPEN_SURVEY, onOpen);
     };
   }, [load]);
+
+  // Changement de module : nouvelle invitation, sauf si elle vient d'être fermée (moins de 5 minutes).
+  const firstApp = useRef(true);
+  useEffect(() => {
+    if (firstApp.current) {
+      firstApp.current = false;
+      return;
+    }
+    if (Date.now() >= snoozedUntil.current) void load();
+  }, [app, load]);
 
   const current = queue[0];
   if (!current) return null;
   const next = () => setQueue((q) => q.slice(1));
   const later = () => {
-    remember(queue.map((p) => p.survey.id));
     setQueue([]);
+    snoozedUntil.current = Date.now() + SNOOZE_MS;
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void load(), SNOOZE_MS);
   };
 
   return (

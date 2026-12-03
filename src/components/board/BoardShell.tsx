@@ -236,7 +236,7 @@ export function BoardShell() {
       <BackgroundTasksPanel />
       <InstallNotificationsPrompt />
       <ProfileCompletionPrompt />
-      <HrPulsePrompt />
+      <HrPulsePrompt app={app} />
       <VersionWatcher />
 
       {accessOpen && <ModuleAccessModal initialModuleId={app} onClose={() => setAccessOpen(false)} />}

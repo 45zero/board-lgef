@@ -1,16 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, BarChart3, ClipboardList, Inbox, Loader2, Pencil, Plus, Power, Settings2, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BarChart3, BellRing, ClipboardList, Inbox, Loader2, Pencil, Plus, Power, Search, Settings2, Trash2, X } from "lucide-react";
 import {
   deleteSurvey,
   getSurveyInbox,
   getSurveyStats,
+  listSurveyTargets,
   listSurveys,
+  notifySurveyUser,
   saveSurvey,
   type SurveyInbox,
   type SurveyListItem,
   type SurveyStatsData,
+  type SurveyTarget,
 } from "@/app/actions/hr-surveys";
 import { unwrap } from "@/lib/board/actionResult";
 import {
@@ -26,7 +29,7 @@ import {
   type Recurrence,
   type SurveyDraft,
 } from "@/lib/hr/surveys";
-import { inputCls, kicker, useToast } from "@/components/board/hr/ui";
+import { PersonAvatar, inputCls, kicker, useToast } from "@/components/board/hr/ui";
 import { AnswerList, LevelStyle, ScoreBadge } from "@/components/board/hr/surveyUi";
 import { SurveyAnswerCard } from "@/components/board/hr/HrPulsePrompt";
 import { SurveyStats } from "@/components/board/hr/SurveyStats";
@@ -205,6 +208,7 @@ function ManageView() {
   const [list, setList] = useState<SurveyListItem[] | null>(null);
   const [editing, setEditing] = useState<{ id: string | null; draft: SurveyDraft; responses?: number } | null>(null);
   const [picking, setPicking] = useState(false);
+  const [notifying, setNotifying] = useState<SurveyListItem | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [today] = useState(() => parisDay());
   const { show, node } = useToast();
@@ -288,6 +292,9 @@ function ManageView() {
                     <IconBtn title="Modifier" onClick={() => setEditing({ id: s.id, draft: { title: s.title, description: s.description, questions: s.questions, audience: s.audience, recurrence: s.recurrence, startsOn: s.startsOn, endsOn: s.endsOn, active: s.active, anonymous: s.anonymous }, responses: s.responses })}>
                       <Pencil size={13} />
                     </IconBtn>
+                    <IconBtn title="Notifier une personne" onClick={() => setNotifying(s)}>
+                      <BellRing size={13} />
+                    </IconBtn>
                     <IconBtn title={s.active ? "Fermer" : "Rouvrir"} onClick={() => void toggle(s)}>
                       <Power size={13} className={s.active && isOpen(s, today) ? "text-good" : ""} />
                     </IconBtn>
@@ -342,6 +349,7 @@ function ManageView() {
         </div>
       )}
 
+      {notifying && <NotifyDialog survey={notifying} onClose={() => setNotifying(null)} onSent={show} />}
       {editing && (
         <SurveyBuilder
           id={editing.id}
@@ -559,6 +567,86 @@ function AnonymityToggle({ value, locked, onChange }: { value: boolean; locked: 
             </button>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+/** Envoyer l'invitation à une personne précise (tester, relancer). */
+function NotifyDialog({ survey, onClose, onSent }: { survey: SurveyListItem; onClose: () => void; onSent: (msg: string) => void }) {
+  const [targets, setTargets] = useState<SurveyTarget[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void listSurveyTargets(survey.id).then((r) => {
+      if (!alive) return;
+      if (r.ok) setTargets(r.data);
+      else setError(r.error);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [survey.id]);
+
+  const send = async (t: SurveyTarget) => {
+    setBusy(t.id);
+    setError(null);
+    const r = await notifySurveyUser(survey.id, t.id);
+    setBusy(null);
+    if (!r.ok) return setError(r.error);
+    onSent(`Invitation envoyée à ${t.name}.`);
+    onClose();
+  };
+
+  const needle = query.trim().toLowerCase();
+  const shown = (targets ?? []).filter((t) => !needle || t.name.toLowerCase().includes(needle));
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4" onClick={onClose}>
+      <div className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-modal bg-card shadow-modal" onClick={(e) => e.stopPropagation()}>
+        <header className="flex items-start gap-3 border-b border-line px-5 py-4">
+          <div className="min-w-0 flex-1">
+            <p className={kicker}>Notifier une personne</p>
+            <p className="mt-0.5 truncate text-[15px] font-extrabold text-ink">{survey.title}</p>
+            <p className="text-[11px] text-ink-4">Notification, push et fenêtre de réponse à sa prochaine page.</p>
+          </div>
+          <button onClick={onClose} className="rounded-full p-1 text-ink-4 hover:bg-hover" aria-label="Fermer">
+            <X size={18} />
+          </button>
+        </header>
+        <div className="border-b border-line px-5 py-3">
+          <div className="flex items-center gap-2 rounded-btn border border-line bg-panel px-3 py-2">
+            <Search size={14} className="text-ink-4" />
+            <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher une personne…" className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" />
+          </div>
+          {error && <p className="mt-2 text-xs font-semibold text-bad">{error}</p>}
+        </div>
+        <ul className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+          {targets === null ? (
+            <li className="flex justify-center py-10">{error ? null : <Loader2 size={18} className="animate-spin text-ink-4" />}</li>
+          ) : (
+            shown.map((t) => (
+              <li key={t.id}>
+                <button
+                  disabled={!t.inAudience || busy !== null}
+                  onClick={() => void send(t)}
+                  className="flex w-full items-center gap-3 rounded-btn px-3 py-2 text-left transition hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
+                >
+                  <PersonAvatar id={t.id} name={t.name} url={t.avatarUrl} size={30} />
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">{t.name}</span>
+                  {!t.inAudience ? (
+                    <span className="text-[10px] text-ink-4">hors du public</span>
+                  ) : t.answered ? (
+                    <span className="rounded-full bg-good-bg px-2 py-0.5 text-[10px] font-bold text-good">a répondu</span>
+                  ) : null}
+                  {busy === t.id ? <Loader2 size={14} className="animate-spin text-ink-4" /> : t.inAudience && <BellRing size={14} className="text-ink-4" />}
+                </button>
+              </li>
+            ))
+          )}
+        </ul>
       </div>
     </div>
   );
