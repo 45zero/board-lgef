@@ -33,7 +33,15 @@ export default function FiefApplyPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    getFiefSignupConfig().then((r) => (r.ok ? setConfig(r.data) : setLoadError(r.error)));
+    getFiefSignupConfig().then((r) => {
+      if (!r.ok) return setLoadError(r.error);
+      setConfig(r.data);
+      // Arrivée depuis un message groupé (onglet Annuaire du board) : nom et adresse pré-remplis.
+      const q = new URLSearchParams(window.location.search);
+      if (q.get("email")) setEmail(q.get("email")!);
+      if (q.get("prenom")) setFirstName(q.get("prenom")!);
+      if (q.get("nom")) setLastName(q.get("nom")!);
+    });
   }, []);
 
   const elig = useMemo(() => (config && /^\d{4}-\d{2}-\d{2}$/.test(birthDate) ? eligibility(birthDate, config.settings) : null), [config, birthDate]);

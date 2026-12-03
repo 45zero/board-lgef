@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { refreshBadges } from "@/components/board/live/LiveProvider";
 import {
+  BookUser,
   CalendarDays,
   Check,
   ChevronDown,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { DocumentsView } from "@/components/fief/documents";
 import { FiefAdsAdmin } from "@/components/board/fief/FiefAdsAdmin";
+import { FiefDirectoryMailing } from "@/components/board/fief/FiefDirectoryMailing";
 import { Feed, type FeedModeration } from "@/components/fief/feed";
 import { FiefEventShare } from "@/components/board/fief/FiefEventShare";
 import { unwrap } from "@/lib/board/actionResult";
@@ -57,7 +59,7 @@ import {
 // demandes d'adhésion, membres, réglages (mineures, charte, fonctions). Fil, documents et
 // événements « Visible sur FIEF » arrivent avec les lots suivants. Site des membres : fief.lgef.fr.
 
-type Tab = "home" | "requests" | "members" | "feed" | "documents" | "events" | "ads" | "settings";
+type Tab = "home" | "requests" | "members" | "directory" | "feed" | "documents" | "events" | "ads" | "settings";
 
 const PUBLIC_URL = (process.env.NEXT_PUBLIC_FIEF_URL || "").replace(/\/+$/, "") || "/fief";
 
@@ -88,6 +90,7 @@ export function FiefScreen() {
     { id: "home", label: "Tableau de bord", icon: LayoutDashboard },
     { id: "requests", label: "Demandes", icon: UserCheck, badge: overview?.counts.pending },
     { id: "members", label: "Membres", icon: Users },
+    { id: "directory", label: "Annuaire", icon: BookUser },
     { id: "feed", label: "Fil", icon: Newspaper },
     { id: "documents", label: "Documents", icon: FileText },
     { id: "events", label: "Événements", icon: CalendarDays },
@@ -161,6 +164,7 @@ export function FiefScreen() {
 
       {overview && tab === "requests" && <RequestsTab labels={functionLabels} onChanged={reload} />}
       {overview && tab === "members" && <MembersTab labels={functionLabels} onChanged={reload} />}
+      {overview && tab === "directory" && <FiefDirectoryMailing />}
       {overview && tab === "feed" && <FeedTab />}
       {overview && tab === "documents" && (
         <div className="rounded-card border border-line bg-[#F3F6FB] p-4">

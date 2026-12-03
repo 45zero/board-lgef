@@ -2,12 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MarkerClusterer } from "@googlemaps/markerclusterer";
-import { Download, Loader2, Mail, MapPin, MessageCircle, Navigation, Phone, Search, X } from "lucide-react";
+import { BookUser, Download, Loader2, Mail, Map as MapIcon, MapPin, MessageCircle, Navigation, Phone, Search, X } from "lucide-react";
 import { useUserRole } from "@/hooks/board/useUserRole";
 import { useGoogleMapsScript } from "@/hooks/useGoogleMapsScript";
 import { geocodeListBatch, listMapContacts, listMapDirectories } from "@/app/actions/cartography";
 import { formatFrPhone, personName } from "@/lib/board/clubContacts";
 import { GRAND_EST_BOUNDS } from "@/lib/board/geo";
+import { DirectoriesWorkspace } from "@/components/board/directory/DirectoriesWorkspace";
+import { clearPendingSection, OPEN_APP_EVENT, peekPendingSection, type OpenAppDetail } from "@/lib/board/navigation";
 
 type Directory = Awaited<ReturnType<typeof listMapDirectories>>[number];
 type Contact = Awaited<ReturnType<typeof listMapContacts>>[number];
@@ -45,7 +47,7 @@ function extraFields(c: Contact) {
   return Object.entries((c.extra as Record<string, string> | null) ?? {}).filter(([, v]) => !!v);
 }
 
-/** Carte des clubs du Grand Est — fiches issues des annuaires (import Excel dans Inscription → Annuaires). */
+/** Carte des clubs du Grand Est et gestion des annuaires (onglet Annuaires : import Excel, fiches). */
 export function CartographieScreen() {
   const role = useUserRole();
   const canAccess = role.isAdmin || role.isSuperUser || role.isTechSalarie;
@@ -59,6 +61,27 @@ export function CartographieScreen() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [geocoding, setGeocoding] = useState<{ remaining: number; error: string | null } | null>(null);
   const [exporting, setExporting] = useState(false);
+  // Onglet : la carte, ou la gestion des annuaires (ouvert aussi depuis Inscriptions → « Gérer les annuaires »).
+  const [view, setView] = useState<"map" | "annuaires">(() => (peekPendingSection("cartographie") === "annuaires" ? "annuaires" : "map"));
+  useEffect(() => {
+    clearPendingSection("cartographie");
+    const onOpen = (e: Event) => {
+      const { app, section } = (e as CustomEvent<OpenAppDetail>).detail;
+      if (app !== "cartographie" || !section) return;
+      clearPendingSection("cartographie");
+      setView(section === "annuaires" ? "annuaires" : "map");
+    };
+    window.addEventListener(OPEN_APP_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_APP_EVENT, onOpen);
+  }, []);
+  // Annuaire créé, renommé ou supprimé dans l'onglet Annuaires : la liste de la carte suit.
+  const refreshDirectories = () =>
+    listMapDirectories().then((lists) => {
+      setDirectories(lists);
+      setListId((current) =>
+        lists.some((l) => l.id === current) ? current : ([...lists].sort((a, b) => b.addressCount - a.addressCount)[0]?.id ?? "")
+      );
+    });
 
   const mapDivRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
@@ -120,7 +143,8 @@ export function CartographieScreen() {
 
   // Carte, créée une fois.
   useEffect(() => {
-    if (!mapsLoaded || !mapDivRef.current || mapRef.current) return;
+    // Créée au premier affichage de l'onglet Carte (dans un bloc masqué, le cadrage serait faux).
+    if (!mapsLoaded || !mapDivRef.current || mapRef.current || view !== "map") return;
     mapRef.current = new google.maps.Map(mapDivRef.current, {
       center: { lat: 48.7, lng: 5.8 },
       zoom: 7,
@@ -134,7 +158,7 @@ export function CartographieScreen() {
     });
     mapRef.current.fitBounds(GRAND_EST_BOUNDS, 8);
     clustererRef.current = new MarkerClusterer({ map: mapRef.current, markers: [] });
-  }, [mapsLoaded, canAccess]);
+  }, [mapsLoaded, canAccess, view]);
 
   // Points = fiches filtrées et localisées.
   useEffect(() => {
@@ -153,8 +177,8 @@ export function CartographieScreen() {
       return m;
     });
     clusterer.addMarkers(markers);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `located` dérive de `filtered`
-  }, [mapsLoaded, filtered]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `located` dérive de `filtered` ; `view` : carte créée au premier affichage
+  }, [mapsLoaded, filtered, view]);
 
   // Point sélectionné mis en avant (hors regroupement) et centré.
   useEffect(() => {
@@ -227,8 +251,26 @@ export function CartographieScreen() {
     );
   }
 
+  const tabBtn = (active: boolean) =>
+    `flex items-center gap-1.5 rounded-btn px-3 py-1.5 text-xs font-semibold ${active ? "bg-navy text-white" : "bg-card text-ink-2 hover:bg-hover"}`;
+
   return (
-    <div className="flex h-full min-h-0 gap-4 p-4">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex items-center gap-2 px-4 pt-3">
+        <button onClick={() => setView("map")} className={tabBtn(view === "map")}>
+          <MapIcon size={13} /> Carte
+        </button>
+        <button onClick={() => setView("annuaires")} className={tabBtn(view === "annuaires")}>
+          <BookUser size={13} /> Annuaires
+        </button>
+      </div>
+      {view === "annuaires" && (
+        <div className="m-4 mt-3 min-h-0 flex-1 overflow-hidden rounded-panel border border-line bg-card">
+          <DirectoriesWorkspace onListsChanged={refreshDirectories} />
+        </div>
+      )}
+      {/* La carte reste montée (masquée) pendant l'onglet Annuaires : elle n'est créée qu'une fois. */}
+      <div className={`${view === "map" ? "flex" : "hidden"} min-h-0 flex-1 gap-4 p-4`}>
       {/* Gauche — annuaire, recherche, liste */}
       <div className="flex w-[340px] shrink-0 flex-col overflow-hidden rounded-panel border border-line bg-card">
         <div className="space-y-2 border-b border-line p-3">
@@ -237,7 +279,7 @@ export function CartographieScreen() {
             onChange={(e) => setListId(e.target.value)}
             className="w-full rounded-btn border border-line bg-card px-2.5 py-2 text-xs font-semibold text-ink outline-none"
           >
-            {directories.length === 0 && <option value="">Aucun annuaire — importe un fichier dans Inscription</option>}
+            {directories.length === 0 && <option value="">Aucun annuaire — crée-le dans l’onglet Annuaires</option>}
             {directories.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.name} — {d.memberCount} fiche(s), {d.addressCount ? `${d.addressCount} adresse(s)` : "sans adresse"}
@@ -398,6 +440,7 @@ export function CartographieScreen() {
             )}
           </div>
         )}
+      </div>
       </div>
     </div>
   );

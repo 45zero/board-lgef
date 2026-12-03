@@ -1,0 +1,492 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BookUser, Eye, History, Mail, Search, Send, X } from "lucide-react";
+import { unwrap } from "@/lib/board/actionResult";
+import { Toggle } from "@/components/board/Toggle";
+import {
+  getFiefMailingDefaults,
+  listFiefDirectories,
+  listFiefMailings,
+  loadFiefContacts,
+  previewFiefMailing,
+  sendFiefMailing,
+  sendFiefMailingTest,
+  type FiefContact,
+  type FiefDirectory,
+  type FiefMailingDraft,
+  type FiefMailingRow,
+} from "@/app/actions/fief-mailing";
+
+// FIEF → onglet « Annuaire » : choisir un ou plusieurs annuaires (gérés dans Cartographie → Annuaires),
+// filtrer (femmes, département, déjà membres), cocher ou prendre toute la liste, écrire le message et
+// l'envoyer par e-mail. Ex. : annonce à toutes les femmes du football du Grand Est pour rejoindre FIEF.
+
+const PAGE = 200;
+const DRAFT_KEY = "fief-mailing-draft";
+
+const DEPARTMENTS: [string, string][] = [
+  ["08", "Ardennes"],
+  ["10", "Aube"],
+  ["51", "Marne"],
+  ["52", "Haute-Marne"],
+  ["54", "Meurthe-et-Moselle"],
+  ["55", "Meuse"],
+  ["57", "Moselle"],
+  ["67", "Bas-Rhin"],
+  ["68", "Haut-Rhin"],
+  ["88", "Vosges"],
+];
+
+const normalize = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+
+const isWoman = (c: FiefContact) => ["madame", "mademoiselle", "mme", "mlle"].includes(normalize(c.civility ?? "").replace(/\./g, "").trim());
+const department = (c: FiefContact) => (c.postalCode ?? "").trim().slice(0, 2);
+const fullName = (c: FiefContact) => [c.firstName, c.lastName].filter(Boolean).join(" ");
+
+const STATUS_LABEL: Record<NonNullable<FiefContact["status"]>, string> = {
+  member: "Déjà membre",
+  applied: "Demande en cours",
+  unsubscribed: "Désinscrite",
+};
+
+function emptyDraft(adhesionUrl: string): FiefMailingDraft {
+  return {
+    subject: "Rejoignez FIEF, le réseau des femmes du football du Grand Est",
+    body:
+      "Vous êtes investie dans le football du Grand Est : joueuse, éducatrice, dirigeante, arbitre, bénévole…\n\n" +
+      "La Ligue du Grand Est de Football lance FIEF — Femmes Investies dans l'Encadrement du Football, un espace en ligne rien que pour vous : échanger, partager vos expériences, retrouver les événements et les documents utiles.\n\n" +
+      "L'inscription est gratuite et ne prend que quelques minutes.",
+    buttonLabel: "Rejoindre FIEF",
+    buttonUrl: adhesionUrl,
+  };
+}
+
+const fmtDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+export function FiefDirectoryMailing() {
+  const [directories, setDirectories] = useState<FiefDirectory[] | null>(null);
+  const [listIds, setListIds] = useState<string[]>([]);
+  const [contacts, setContacts] = useState<FiefContact[] | null>(null);
+  const [mailingReady, setMailingReady] = useState(true);
+  const [loadingContacts, setLoadingContacts] = useState(false);
+  const [defaults, setDefaults] = useState<{ adhesionUrl: string; replyTo: string | null; configured: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const [query, setQuery] = useState("");
+  const [dept, setDept] = useState("");
+  const [womenOnly, setWomenOnly] = useState(false);
+  const [hideKnown, setHideKnown] = useState(true);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [limit, setLimit] = useState(PAGE);
+
+  const [draft, setDraft] = useState<FiefMailingDraft | null>(null);
+  const [withButton, setWithButton] = useState(true);
+  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"preview" | "test" | "send" | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [history, setHistory] = useState<{ mailings: FiefMailingRow[]; unsubscribed: number } | null>(null);
+
+  const reloadHistory = useCallback(() => {
+    listFiefMailings()
+      .then((r) => setHistory(unwrap(r)))
+      .catch(() => setHistory({ mailings: [], unsubscribed: 0 }));
+  }, []);
+
+  // Fiches des annuaires choisis (la dernière demande l'emporte si on clique vite).
+  const requestRef = useRef(0);
+  const selectLists = useCallback((next: string[]) => {
+    setListIds(next);
+    setPicked(new Set());
+    setLimit(PAGE);
+    const request = ++requestRef.current;
+    if (next.length === 0) {
+      setContacts([]);
+      setLoadingContacts(false);
+      return;
+    }
+    setLoadingContacts(true);
+    loadFiefContacts(next)
+      .then((r) => {
+        if (request !== requestRef.current) return;
+        const data = unwrap(r);
+        setContacts(data.contacts);
+        setMailingReady(data.mailingReady);
+      })
+      .catch((e) => request === requestRef.current && setError(e instanceof Error ? e.message : "Fiches indisponibles."))
+      .finally(() => request === requestRef.current && setLoadingContacts(false));
+  }, []);
+
+  // Annuaires, réglages d'envoi, historique ; l'annuaire « Fief » est choisi d'office s'il existe.
+  useEffect(() => {
+    Promise.all([listFiefDirectories(), getFiefMailingDefaults()])
+      .then(([dirs, defs]) => {
+        const lists = unwrap(dirs);
+        const d = unwrap(defs);
+        setDirectories(lists);
+        setDefaults(d);
+        const fief = lists.find((l) => normalize(l.name).includes("fief"));
+        if (fief) selectLists([fief.id]);
+        let saved: FiefMailingDraft | null = null;
+        try {
+          saved = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null");
+        } catch {
+          saved = null;
+        }
+        setDraft(saved?.subject !== undefined ? saved : emptyDraft(d.adhesionUrl));
+        if (saved && !saved.buttonUrl) setWithButton(false);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Annuaires indisponibles."));
+    reloadHistory();
+  }, [reloadHistory, selectLists]);
+
+  // Brouillon gardé sur l'appareil (un envoi se prépare souvent en plusieurs fois).
+  useEffect(() => {
+    if (draft) localStorage.setItem(DRAFT_KEY, JSON.stringify(withButton ? draft : { ...draft, buttonUrl: "" }));
+  }, [draft, withButton]);
+
+  const filtered = useMemo(() => {
+    const q = normalize(query.trim());
+    return (contacts ?? []).filter((c) => {
+      if (c.status === "unsubscribed") return false;
+      if (hideKnown && (c.status === "member" || c.status === "applied")) return false;
+      if (womenOnly && !isWoman(c)) return false;
+      if (dept === "autre" ? DEPARTMENTS.some(([d]) => d === department(c)) : dept && department(c) !== dept) return false;
+      if (q && !normalize([c.firstName, c.lastName, c.email, c.club, c.city, c.postalCode].filter(Boolean).join(" ")).includes(q)) return false;
+      return true;
+    });
+  }, [contacts, query, dept, womenOnly, hideKnown]);
+
+  const counts = useMemo(() => {
+    const all = contacts ?? [];
+    return {
+      unsubscribed: all.filter((c) => c.status === "unsubscribed").length,
+      known: all.filter((c) => c.status === "member" || c.status === "applied").length,
+    };
+  }, [contacts]);
+
+  // Destinataires : les fiches cochées (parmi celles affichées par les filtres), sinon toutes celles affichées.
+  const pickedVisible = filtered.filter((c) => picked.has(c.id));
+  const recipients = pickedVisible.length > 0 ? pickedVisible : filtered;
+  const allPicked = filtered.length > 0 && pickedVisible.length === filtered.length;
+
+  const toggle = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const effectiveDraft = (): FiefMailingDraft | null => (draft ? (withButton ? draft : { ...draft, buttonLabel: "", buttonUrl: "" }) : null);
+
+  const preview = async () => {
+    const d = effectiveDraft();
+    if (!d) return;
+    setBusy("preview");
+    try {
+      setPreviewHtml(unwrap(await previewFiefMailing(d)));
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : "Aperçu impossible." });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const test = async () => {
+    const d = effectiveDraft();
+    if (!d) return;
+    setBusy("test");
+    setMessage(null);
+    try {
+      const to = unwrap(await sendFiefMailingTest(d));
+      setMessage({ ok: true, text: `Essai envoyé à ${to}.` });
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : "Essai impossible." });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const send = async () => {
+    const d = effectiveDraft();
+    if (!d || recipients.length === 0) return;
+    if (!confirm(`Envoyer « ${d.subject} » à ${recipients.length} personne${recipients.length > 1 ? "s" : ""} ?\n\nChaque e-mail est personnalisé (« Bonjour Prénom, ») et contient un lien de désinscription.`)) return;
+    setBusy("send");
+    setMessage(null);
+    try {
+      const r = unwrap(await sendFiefMailing(d, recipients.map((c) => c.id), listIds));
+      setMessage({
+        ok: !r.error,
+        text: `${r.sent} e-mail${r.sent > 1 ? "s" : ""} envoyé${r.sent > 1 ? "s" : ""}${r.skipped ? ` (${r.skipped} écarté${r.skipped > 1 ? "s" : ""} : doublon ou désinscription)` : ""}.${r.error ? ` ${r.error}` : ""}`,
+      });
+      setPicked(new Set());
+      reloadHistory();
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : "Envoi impossible." });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (error) return <p className="rounded-btn bg-bad-bg px-3 py-2 text-sm text-bad">{error}</p>;
+  if (!directories || !draft || !defaults) return <p className="text-sm text-ink-3">Chargement…</p>;
+
+  const input = "w-full rounded-btn border border-line bg-card px-2.5 py-2 text-sm outline-none focus:border-navy";
+  const canSend = mailingReady && defaults.configured && recipients.length > 0 && busy === null;
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+        {/* Gauche — annuaires, filtres, destinataires */}
+        <section className="flex min-h-0 flex-col gap-3 rounded-panel border border-line bg-card p-4">
+          <div className="flex items-center gap-2 text-sm font-bold text-ink">
+            <BookUser size={15} /> Destinataires
+          </div>
+
+          <div>
+            <div className="mb-1.5 text-[10px] font-mono uppercase tracking-[0.08em] text-ink-4">Annuaires</div>
+            <div className="flex flex-wrap gap-1.5">
+              {directories.length === 0 && <p className="text-xs text-ink-4">Aucun annuaire — ils se créent dans Cartographie → Annuaires.</p>}
+              {directories.map((d) => {
+                const on = listIds.includes(d.id);
+                return (
+                  <button
+                    key={d.id}
+                    onClick={() => selectLists(on ? listIds.filter((x) => x !== d.id) : [...listIds, d.id])}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold ${on ? "border-navy bg-navy text-white" : "border-line bg-card text-ink-2 hover:bg-hover"}`}
+                  >
+                    {d.name} <span className={on ? "text-white/70" : "text-ink-4"}>{d.memberCount}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-[200px] flex-1 items-center gap-2 rounded-btn border border-line px-2.5">
+              <Search size={13} className="text-ink-4" />
+              <input
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setLimit(PAGE);
+                }}
+                placeholder="Nom, club, ville, email…"
+                className="min-w-0 flex-1 bg-transparent py-1.5 text-xs outline-none"
+              />
+              {query && (
+                <button onClick={() => setQuery("")} className="text-ink-4 hover:text-ink">
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+            <select value={dept} onChange={(e) => setDept(e.target.value)} className="rounded-btn border border-line bg-card px-2 py-1.5 text-xs outline-none">
+              <option value="">Tous les départements</option>
+              {DEPARTMENTS.map(([code, name]) => (
+                <option key={code} value={code}>
+                  {code} — {name}
+                </option>
+              ))}
+              <option value="autre">Hors Grand Est / sans code postal</option>
+            </select>
+          </div>
+          <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-ink-2">
+            <div className="flex items-center gap-2">
+              <Toggle on={womenOnly} onClick={() => setWomenOnly((v) => !v)} /> Femmes uniquement (Madame, Mademoiselle)
+            </div>
+            <div className="flex items-center gap-2">
+              <Toggle on={hideKnown} onClick={() => setHideKnown((v) => !v)} /> Écarter les membres FIEF et demandes en cours{counts.known ? ` (${counts.known})` : ""}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-ink">
+              {loadingContacts ? "Chargement…" : `${recipients.length} destinataire${recipients.length > 1 ? "s" : ""}`}
+              {pickedVisible.length > 0 && <span className="font-normal text-ink-4"> (cochées) — sinon toute la liste ({filtered.length})</span>}
+            </span>
+            <span className="text-ink-4">
+              {counts.unsubscribed > 0 && `${counts.unsubscribed} désinscrite${counts.unsubscribed > 1 ? "s" : ""} écartée${counts.unsubscribed > 1 ? "s" : ""}`}
+              {pickedVisible.length > 0 && (
+                <button onClick={() => setPicked(new Set())} className="ml-2 font-semibold text-link hover:underline">
+                  Tout décocher
+                </button>
+              )}
+            </span>
+          </div>
+
+          <div className="max-h-[460px] min-h-[200px] overflow-auto rounded-btn border border-line">
+            {listIds.length === 0 ? (
+              <p className="p-4 text-center text-xs text-ink-4">Choisissez un ou plusieurs annuaires.</p>
+            ) : filtered.length === 0 && !loadingContacts ? (
+              <p className="p-4 text-center text-xs text-ink-4">Aucune fiche ne correspond aux filtres.</p>
+            ) : (
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-subtle text-[10px] font-mono uppercase tracking-[0.08em] text-ink-4">
+                  <tr>
+                    <th className="w-8 px-2 py-2">
+                      <input
+                        type="checkbox"
+                        checked={allPicked}
+                        onChange={() => setPicked(allPicked ? new Set() : new Set(filtered.map((c) => c.id)))}
+                        title={allPicked ? "Tout décocher" : `Tout cocher (${filtered.length})`}
+                      />
+                    </th>
+                    <th className="px-2 py-2">Nom</th>
+                    <th className="px-2 py-2">Club</th>
+                    <th className="px-2 py-2">Email</th>
+                    <th className="px-2 py-2">Ville</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {filtered.slice(0, limit).map((c) => (
+                    <tr key={c.id} onClick={() => toggle(c.id)} className={`cursor-pointer hover:bg-hover ${picked.has(c.id) ? "bg-sel-bg" : ""}`}>
+                      <td className="px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
+                        <input type="checkbox" checked={picked.has(c.id)} onChange={() => toggle(c.id)} />
+                      </td>
+                      <td className="max-w-[160px] truncate px-2 py-1.5 font-semibold text-ink">
+                        {fullName(c) || "—"}
+                        {c.status && <span className="ml-1.5 rounded-full bg-subtle px-1.5 py-0.5 text-[9px] font-bold text-ink-3">{STATUS_LABEL[c.status]}</span>}
+                      </td>
+                      <td className="max-w-[160px] truncate px-2 py-1.5 text-ink-2">{c.club ?? "—"}</td>
+                      <td className="max-w-[200px] truncate px-2 py-1.5 text-ink-2">{c.email}</td>
+                      <td className="max-w-[120px] truncate px-2 py-1.5 text-ink-3">{[c.postalCode, c.city].filter(Boolean).join(" ") || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {filtered.length > limit && (
+              <button onClick={() => setLimit((l) => l + PAGE)} className="w-full border-t border-line py-2 text-xs font-semibold text-link hover:bg-hover">
+                Afficher plus ({filtered.length - limit} restante{filtered.length - limit > 1 ? "s" : ""})
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* Droite — message */}
+        <section className="flex flex-col gap-3 rounded-panel border border-line bg-card p-4">
+          <div className="flex items-center gap-2 text-sm font-bold text-ink">
+            <Mail size={15} /> Message
+          </div>
+          {!mailingReady && (
+            <p className="rounded-btn bg-warn-bg px-3 py-2 text-xs text-warn">
+              Envoi disponible après la mise à jour de la base (historique et désinscriptions). La liste et l&apos;aperçu fonctionnent déjà.
+            </p>
+          )}
+          {!defaults.configured && (
+            <p className="rounded-btn bg-bad-bg px-3 py-2 text-xs text-bad">L&apos;envoi d&apos;e-mails n&apos;est pas configuré sur le serveur (Brevo / Resend).</p>
+          )}
+          <label className="space-y-1">
+            <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-ink-4">Objet</span>
+            <input value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} className={input} />
+          </label>
+          <label className="space-y-1">
+            <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-ink-4">Message — une ligne vide sépare deux paragraphes</span>
+            <textarea value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} rows={10} className={`${input} resize-y leading-relaxed`} />
+          </label>
+          <div className="space-y-2 rounded-btn border border-line p-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-ink-2">
+              <Toggle on={withButton} onClick={() => setWithButton((v) => !v)} /> Bouton dans l&apos;e-mail
+            </div>
+            {withButton && (
+              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+                <input value={draft.buttonLabel} onChange={(e) => setDraft({ ...draft, buttonLabel: e.target.value })} placeholder="Texte du bouton" className={input} />
+                <input value={draft.buttonUrl} onChange={(e) => setDraft({ ...draft, buttonUrl: e.target.value })} placeholder="https://…" className={input} />
+              </div>
+            )}
+            {withButton && draft.buttonUrl.replace(/\/+$/, "") === defaults.adhesionUrl && (
+              <p className="text-[11px] text-ink-4">Page d&apos;adhésion FIEF : le formulaire s&apos;ouvre déjà rempli avec le nom et l&apos;adresse de chaque destinataire.</p>
+            )}
+            {withButton && draft.buttonUrl.replace(/\/+$/, "") !== defaults.adhesionUrl && (
+              <button onClick={() => setDraft({ ...draft, buttonUrl: defaults.adhesionUrl, buttonLabel: draft.buttonLabel || "Rejoindre FIEF" })} className="text-[11px] font-semibold text-link hover:underline">
+                Lien vers la page d&apos;adhésion FIEF
+              </button>
+            )}
+          </div>
+          <p className="text-[11px] leading-relaxed text-ink-4">
+            Chaque e-mail commence par « Bonjour Prénom, », porte l&apos;habillage FIEF et un lien « Ne plus recevoir ces e-mails ».
+            {defaults.replyTo && <> Les réponses arrivent à {defaults.replyTo}.</>}
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button onClick={preview} disabled={busy !== null} className="flex items-center gap-1.5 rounded-btn border border-line px-3 py-2 text-xs font-semibold text-ink-2 hover:bg-hover disabled:opacity-50">
+              <Eye size={13} /> {busy === "preview" ? "Aperçu…" : "Aperçu"}
+            </button>
+            <button
+              onClick={test}
+              disabled={busy !== null || !defaults.configured}
+              className="flex items-center gap-1.5 rounded-btn border border-line px-3 py-2 text-xs font-semibold text-ink-2 hover:bg-hover disabled:opacity-50"
+            >
+              <Mail size={13} /> {busy === "test" ? "Envoi…" : "M'envoyer un essai"}
+            </button>
+            <button onClick={send} disabled={!canSend} className="ml-auto flex items-center gap-1.5 rounded-btn bg-navy px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
+              <Send size={13} /> {busy === "send" ? "Envoi en cours…" : `Envoyer à ${recipients.length} personne${recipients.length > 1 ? "s" : ""}`}
+            </button>
+          </div>
+          {message && <p className={`rounded-btn px-3 py-2 text-xs ${message.ok ? "bg-good-bg text-good" : "bg-bad-bg text-bad"}`}>{message.text}</p>}
+        </section>
+      </div>
+
+      {previewHtml && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => setPreviewHtml(null)}>
+          <div className="flex h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-modal border border-line bg-card shadow-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
+              <span className="text-sm font-bold text-ink">Aperçu — {draft.subject}</span>
+              <button onClick={() => setPreviewHtml(null)} className="text-ink-4 hover:text-ink">
+                <X size={16} />
+              </button>
+            </div>
+            <iframe title="Aperçu de l'e-mail" srcDoc={previewHtml} sandbox="" className="min-h-0 flex-1 bg-white" />
+          </div>
+        </div>
+      )}
+
+      <section className="rounded-panel border border-line bg-card p-4">
+        <div className="mb-2 flex items-center gap-2 text-sm font-bold text-ink">
+          <History size={15} /> Envois précédents
+          {!!history?.unsubscribed && (
+            <span className="text-xs font-normal text-ink-4">
+              · {history.unsubscribed} adresse{history.unsubscribed > 1 ? "s" : ""} désinscrite{history.unsubscribed > 1 ? "s" : ""}
+            </span>
+          )}
+        </div>
+        {!history ? (
+          <p className="text-xs text-ink-4">Chargement…</p>
+        ) : history.mailings.length === 0 ? (
+          <p className="text-xs text-ink-4">Aucun envoi pour l&apos;instant.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {history.mailings.map((m) => (
+              <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-xs">
+                <span className="min-w-0 flex-1 truncate font-semibold text-ink">{m.subject}</span>
+                <span className="text-ink-3">
+                  {m.sentCount}/{m.recipientCount} envoyé{m.sentCount > 1 ? "s" : ""}
+                </span>
+                <span className="text-ink-4">
+                  {fmtDate(m.sentAt)}
+                  {m.sentBy ? ` · ${m.sentBy}` : ""}
+                </span>
+                <button
+                  onClick={() => {
+                    setDraft({ subject: m.subject, body: m.body, buttonLabel: m.buttonLabel ?? "", buttonUrl: m.buttonUrl ?? "" });
+                    setWithButton(!!m.buttonUrl);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className="font-semibold text-link hover:underline"
+                >
+                  Réutiliser
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

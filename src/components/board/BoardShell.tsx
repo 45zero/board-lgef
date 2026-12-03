@@ -34,6 +34,7 @@ import { ProfileCompletionPrompt } from "./ProfileCompletionPrompt";
 import { HrPulsePrompt } from "./hr/HrPulsePrompt";
 import { VersionWatcher } from "./VersionWatcher";
 import { ModuleAccessModal } from "./modules/ModuleAccessModal";
+import { OPEN_APP_EVENT, type OpenAppDetail } from "@/lib/board/navigation";
 import { canShowModule, useVisibleModules } from "@/hooks/board/useVisibleModules";
 import { useUserRole } from "@/hooks/board/useUserRole";
 import { clearAppParam, readAppParam } from "@/lib/board/deepLink";
@@ -123,6 +124,16 @@ export function BoardShell() {
     }
     setApp(id);
   };
+  // Ouverture d'un module depuis un autre écran (openBoardApp).
+  const selectAppRef = useRef(selectApp);
+  useEffect(() => {
+    selectAppRef.current = selectApp;
+  });
+  useEffect(() => {
+    const onOpen = (e: Event) => selectAppRef.current((e as CustomEvent<OpenAppDetail>).detail.app);
+    window.addEventListener(OPEN_APP_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_APP_EVENT, onOpen);
+  }, []);
   useEffect(() => {
     if (resumes === 0) return;
     const active = appRef.current;

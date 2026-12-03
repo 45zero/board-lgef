@@ -61,12 +61,11 @@ import {
   previewCampaignHtml,
   getCampaignEmbedHtml,
   listContactLists,
-  createContactList,
   importContactListIntoCampaign,
 } from "@/app/actions/registration";
 import { uploadCampaignBlockAsset } from "@/lib/board/registrationAssets";
 import type { EmailBlock } from "@/lib/board/registrationEmail";
-import { DirectoryManager } from "@/components/board/directory/DirectoryManager";
+import { openBoardApp } from "@/lib/board/navigation";
 import { personName, formatFrPhone } from "@/lib/board/clubContacts";
 
 type RegistrationEvent = Awaited<ReturnType<typeof listRegistrationEvents>>[number];
@@ -1392,29 +1391,25 @@ function ResponseConfirmationModal({
   );
 }
 
-type InscriptionView = { kind: "event"; id: string } | { kind: "list"; id: string } | null;
+type InscriptionView = { kind: "event"; id: string } | null;
 
 /**
- * Inscriptions : barre latérale avec les événements à inscription puis les annuaires ; la partie
- * droite affiche la campagne de l'événement ou la gestion complète de l'annuaire choisi. Sur
- * téléphone, la barre latérale est l'écran d'accueil et le contenu s'ouvre à sa place.
+ * Inscriptions : barre latérale avec les événements à inscription ; la partie droite affiche la
+ * campagne de l'événement. Les annuaires se gèrent dans Cartographie → Annuaires (lien en bas de la
+ * barre). Sur téléphone, la barre latérale est l'écran d'accueil et le contenu s'ouvre à sa place.
  */
 export function InscriptionScreen() {
   const role = useUserRole();
   const [events, setEvents] = useState<RegistrationEvent[]>([]);
-  const [lists, setLists] = useState<ContactList[]>([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<InscriptionView>(null);
-  const [newListName, setNewListName] = useState("");
 
   const canAccess = role.isAdmin || role.isSuperUser || role.isTechSalarie;
-  const refetchLists = () => listContactLists().then(setLists);
 
   useEffect(() => {
     if (!canAccess) return;
-    Promise.all([listRegistrationEvents(), listContactLists()]).then(([evs, ls]) => {
+    listRegistrationEvents().then((evs) => {
       setEvents(evs);
-      setLists(ls);
       setLoading(false);
     });
   }, [canAccess]);
@@ -1422,14 +1417,6 @@ export function InscriptionScreen() {
   useLiveRefresh(["event_registration_recipients", "event_registration_campaigns", "events"], () => {
     if (canAccess) void listRegistrationEvents().then(setEvents);
   });
-
-  const createList = async () => {
-    if (!newListName.trim()) return;
-    const list = await createContactList(newListName.trim());
-    setNewListName("");
-    await refetchLists();
-    setView({ kind: "list", id: list.id });
-  };
 
   if (role.loading) return null;
   if (!canAccess) {
@@ -1441,7 +1428,6 @@ export function InscriptionScreen() {
   }
 
   const selectedEvent = view?.kind === "event" ? events.find((e) => e.id === view.id) : undefined;
-  const selectedList = view?.kind === "list" ? lists.find((l) => l.id === view.id) : undefined;
   const section = "px-3 pb-1 pt-3 text-[10px] font-mono uppercase tracking-[0.1em] text-ink-4";
   const item = (active: boolean) =>
     `flex w-full items-center gap-2 px-3 py-2 text-left text-xs ${active ? "bg-navy text-white" : "text-ink-2 hover:bg-hover"}`;
@@ -1480,30 +1466,14 @@ export function InscriptionScreen() {
             );
           })}
 
-          <div className={`${section} mt-2 flex items-center gap-1 border-t border-line`}>
-            <BookUser size={11} /> Annuaires
-          </div>
-          {lists.map((l) => {
-            const active = view?.kind === "list" && view.id === l.id;
-            return (
-              <button key={l.id} onClick={() => setView({ kind: "list", id: l.id })} className={item(active)}>
-                <span className="min-w-0 flex-1 truncate font-semibold">{l.name}</span>
-                <span className={active ? "text-white/70" : "text-ink-4"}>{l.memberCount}</span>
-              </button>
-            );
-          })}
-          <div className="flex items-center gap-1 px-3 py-2">
-            <input
-              value={newListName}
-              onChange={(e) => setNewListName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && createList()}
-              placeholder="Nouvel annuaire…"
-              className="min-w-0 flex-1 rounded-btn border border-line px-2 py-1.5 text-xs outline-none"
-            />
-            <button onClick={createList} title="Créer l'annuaire" className="shrink-0 text-ink-3 hover:text-ink">
-              <Plus size={14} />
-            </button>
-          </div>
+          {/* Les annuaires se gèrent dans Cartographie → Annuaires (mêmes fiches, utilisées ici pour les invitations). */}
+          <button onClick={() => openBoardApp("cartographie", "annuaires")} className={`${item(false)} mt-2 border-t border-line`}>
+            <BookUser size={13} className="shrink-0 text-ink-4" />
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">Annuaires</span>
+              <span className="block text-[10px] text-ink-4">Gérés dans Cartographie → Annuaires</span>
+            </span>
+          </button>
         </div>
       </aside>
 
@@ -1513,23 +1483,11 @@ export function InscriptionScreen() {
             key={selectedEvent.id}
             ev={selectedEvent}
             onBack={() => setView(null)}
-            onManageDirectories={() => lists[0] && setView({ kind: "list", id: lists[0].id })}
+            onManageDirectories={() => openBoardApp("cartographie", "annuaires")}
           />
-        ) : selectedList ? (
-          <>
-            <button onClick={() => setView(null)} className="flex w-fit items-center gap-1.5 px-4 pt-3 text-xs font-semibold text-ink-3 hover:text-ink md:hidden">
-              <ArrowLeft size={13} /> Retour
-            </button>
-            <div className="min-h-0 flex-1">
-              <DirectoryManager key={selectedList.id} list={selectedList} onChanged={refetchLists} onDeleted={() => {
-                setView(null);
-                void refetchLists();
-              }} />
-            </div>
-          </>
         ) : (
           <div className="flex h-full items-center justify-center p-6 text-center text-sm text-ink-4">
-            Choisis un événement pour préparer ses inscriptions, ou un annuaire pour gérer ses contacts.
+            Choisis un événement pour préparer ses inscriptions. Les annuaires se gèrent dans Cartographie → Annuaires.
           </div>
         )}
       </main>
