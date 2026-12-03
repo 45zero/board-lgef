@@ -200,6 +200,15 @@ export function FiefDirectoryMailing({ toolbar = null }: { toolbar?: HTMLElement
   const pickedVisible = filtered.filter((c) => picked.has(c.id));
   // Les désinscrites restent visibles (fiche, contact individuel) mais ne reçoivent pas les envois groupés.
   const recipients = (pickedVisible.length > 0 ? pickedVisible : filtered).filter((c) => c.status !== "unsubscribed");
+  // Une adresse = un e-mail : les adresses partagées par plusieurs destinataires (adresse licences d'un club,
+  // une mère et sa fille) reçoivent un seul message, « Bonjour » suivi de tous les prénoms.
+  const { emailCount, sharedGroups } = useMemo(() => {
+    const byEmail = new Map<string, FiefContact[]>();
+    for (const c of recipients) byEmail.set(c.email, [...(byEmail.get(c.email) ?? []), c]);
+    const shared = [...byEmail].filter(([, g]) => g.length > 1).sort((a, b) => b[1].length - a[1].length);
+    return { emailCount: byEmail.size, sharedGroups: shared };
+  }, [recipients]);
+  const sharedPeople = sharedGroups.reduce((n, [, g]) => n + g.length, 0);
   const allPicked = filtered.length > 0 && pickedVisible.length === filtered.length;
 
   const toggle = (id: string) =>
@@ -243,14 +252,24 @@ export function FiefDirectoryMailing({ toolbar = null }: { toolbar?: HTMLElement
   const send = async () => {
     const d = effectiveDraft();
     if (!d || recipients.length === 0) return;
-    if (!confirm(`Envoyer « ${d.subject} » à ${recipients.length} personne${recipients.length > 1 ? "s" : ""} ?\n\nChaque e-mail est personnalisé (« Bonjour Prénom, ») et contient un lien de désinscription.`)) return;
+    const warn = sharedGroups.length
+      ? `\n\nAttention : ${sharedGroups.length} adresse${sharedGroups.length > 1 ? "s sont partagées" : " est partagée"} par plusieurs personnes (${sharedPeople} personnes en tout). ` +
+        `Exemple : ${sharedGroups[0][0]} — ${contactName(sharedGroups[0][1][0]) || "?"} + ${sharedGroups[0][1].length - 1} autre${sharedGroups[0][1].length > 2 ? "s" : ""}. ` +
+        "Un seul e-mail part à chacune de ces adresses, avec « Bonjour » suivi de tous les prénoms."
+      : "";
+    if (
+      !confirm(
+        `Envoyer « ${d.subject} » à ${recipients.length} personne${recipients.length > 1 ? "s" : ""}, soit ${emailCount} e-mail${emailCount > 1 ? "s" : ""} ?${warn}\n\nChaque e-mail commence par « Bonjour Prénom, » et contient un lien de désinscription.`
+      )
+    )
+      return;
     setBusy("send");
     setMessage(null);
     try {
       const r = unwrap(await sendFiefMailing(d, recipients.map((c) => c.id), listIds));
       setMessage({
         ok: !r.error,
-        text: `${r.sent} e-mail${r.sent > 1 ? "s" : ""} envoyé${r.sent > 1 ? "s" : ""}${r.skipped ? ` (${r.skipped} écarté${r.skipped > 1 ? "s" : ""} : doublon ou désinscription)` : ""}.${r.error ? ` ${r.error}` : ""}`,
+        text: `${r.sent} e-mail${r.sent > 1 ? "s" : ""} envoyé${r.sent > 1 ? "s" : ""} pour ${r.people} personne${r.people > 1 ? "s" : ""}${r.skipped ? ` (${r.skipped} écartée${r.skipped > 1 ? "s" : ""} : désinscription)` : ""}.${r.error ? ` ${r.error}` : ""}`,
       });
       setPicked(new Set());
       reloadHistory();
@@ -394,6 +413,9 @@ export function FiefDirectoryMailing({ toolbar = null }: { toolbar?: HTMLElement
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-ink">
               {loadingContacts ? "Chargement…" : `${recipients.length} destinataire${recipients.length > 1 ? "s" : ""}`}
+              {!loadingContacts && emailCount !== recipients.length && (
+                <span className="font-normal text-ink-4"> · {emailCount} e-mail{emailCount > 1 ? "s" : ""} (adresses partagées)</span>
+              )}
               {pickedVisible.length > 0 && <span className="font-normal text-ink-4"> (cochées) — sinon toute la liste ({filtered.length})</span>}
               {recipients.length > 0 && (
                 <button onClick={() => setPanel("message")} className="ml-2 font-semibold text-link hover:underline">
@@ -460,7 +482,7 @@ export function FiefDirectoryMailing({ toolbar = null }: { toolbar?: HTMLElement
                           {c.status === "unsubscribed" && <div className="ml-[22px] text-[10px] font-normal text-bad">Désinscrite des envois</div>}
                           {c.sharedWith.length > 0 && (
                             <div className="ml-[22px] text-[10px] font-normal text-ink-4">
-                              + {c.sharedWith.length} à la même adresse
+                              Adresse partagée avec {c.sharedWith.length} autre{c.sharedWith.length > 1 ? "s" : ""}
                             </div>
                           )}
                         </td>
@@ -545,6 +567,22 @@ export function FiefDirectoryMailing({ toolbar = null }: { toolbar?: HTMLElement
                 </button>
               )}
             </div>
+            {sharedGroups.length > 0 && (
+              <div className="rounded-btn bg-warn-bg px-3 py-2 text-xs leading-relaxed text-warn">
+                <div className="font-semibold">
+                  Attention : {sharedGroups.length} adresse{sharedGroups.length > 1 ? "s sont partagées" : " est partagée"} par plusieurs personnes ({sharedPeople} en tout).
+                </div>
+                Un seul e-mail part à chacune, avec « Bonjour » suivi de tous les prénoms. Dès qu&apos;une joueuse crée son compte FIEF, sa fiche prend son adresse personnelle.
+                <ul className="mt-1.5 space-y-0.5">
+                  {sharedGroups.slice(0, 5).map(([email, g]) => (
+                    <li key={email}>
+                      <span className="font-semibold">{email}</span> — {contactName(g[0]) || "?"} + {g.length - 1} autre{g.length > 2 ? "s" : ""}
+                    </li>
+                  ))}
+                  {sharedGroups.length > 5 && <li>… et {sharedGroups.length - 5} autre{sharedGroups.length - 5 > 1 ? "s" : ""} adresse{sharedGroups.length - 5 > 1 ? "s" : ""}</li>}
+                </ul>
+              </div>
+            )}
             <p className="text-[11px] leading-relaxed text-ink-4">
               Chaque e-mail commence par « Bonjour Prénom, », porte l&apos;habillage FIEF et un lien « Ne plus recevoir ces e-mails ».
               {defaults.replyTo && <> Les réponses arrivent à {defaults.replyTo}.</>}
@@ -562,7 +600,10 @@ export function FiefDirectoryMailing({ toolbar = null }: { toolbar?: HTMLElement
                 <Mail size={13} /> {busy === "test" ? "Envoi…" : "M'envoyer un essai"}
               </button>
               <button onClick={send} disabled={!canSend} className="ml-auto flex items-center gap-1.5 rounded-btn bg-navy px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
-                <Send size={13} /> {busy === "send" ? "Envoi en cours…" : `Envoyer à ${recipients.length} personne${recipients.length > 1 ? "s" : ""}`}
+                <Send size={13} />{" "}
+                {busy === "send"
+                  ? "Envoi en cours…"
+                  : `Envoyer à ${recipients.length} personne${recipients.length > 1 ? "s" : ""}${emailCount !== recipients.length ? ` (${emailCount} e-mails)` : ""}`}
               </button>
             </div>
             {message && <p className={`rounded-btn px-3 py-2 text-xs ${message.ok ? "bg-good-bg text-good" : "bg-bad-bg text-bad"}`}>{message.text}</p>}

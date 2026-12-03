@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/serviceClient";
 import { sendFiefEmail, sendFiefEmails } from "@/lib/fief/email";
 import { sendFiefPush } from "@/lib/fief/push";
+import { syncFiefMemberIntoDirectories } from "@/lib/fief/directorySync";
 import { DEFAULT_CHARTER, fiefUrl, type FiefSettings } from "@/lib/fief/shared";
 
 // FIEF — actions de l'onglet FIEF du board (module « fief », Claire et les administrateurs) :
@@ -233,6 +234,9 @@ export async function approveFiefApplication(id: string): Promise<ActionResult<{
       .update({ status: "approved", reviewed_by: reviewerId, reviewed_at: new Date().toISOString(), user_id: userId })
       .eq("id", app.id);
     if (updateError) throw new Error(updateError.message);
+
+    // Ses fiches d'annuaire (licence) prennent l'adresse de son compte ; sans effet sur l'adhésion si ça échoue.
+    await syncFiefMemberIntoDirectories(app);
 
     const welcome = "Votre demande d'adhésion a été acceptée : vous faites maintenant partie du réseau des femmes investies dans l'encadrement du football du Grand Est.";
     const emailed = await sendFiefEmail({

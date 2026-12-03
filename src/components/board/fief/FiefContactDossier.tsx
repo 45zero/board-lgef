@@ -192,6 +192,7 @@ export function FiefContactDossier({
               <a href={`mailto:${c.email}`} className="text-link hover:underline">
                 {c.email}
               </a>
+              {c.originalEmail && <div className="text-xs text-ink-3">Adresse personnelle de son compte FIEF — sur sa licence : {c.originalEmail}</div>}
             </Field>
             <Field label="Téléphone">
               {c.phone ? displayPhone(c.phone) : "—"}
@@ -213,7 +214,7 @@ export function FiefContactDossier({
               {c.status === "unsubscribed" && <div className="text-xs text-bad">Désinscrite des envois groupés</div>}
             </Field>
             {c.sharedWith.length > 0 && (
-              <Field label="Même adresse">
+              <Field label="Même adresse e-mail">
                 {c.sharedWith.map((s, i) => (
                   <div key={i}>
                     {s.name || "—"}
