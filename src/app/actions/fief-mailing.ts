@@ -7,6 +7,7 @@ import { createServiceClient } from "@/lib/supabase/serviceClient";
 import { renderFiefEmail } from "@/lib/fief/email";
 import { unsubscribeUrl } from "@/lib/fief/unsubscribe";
 import { fiefUrl } from "@/lib/fief/shared";
+import { rolesOf, type FiefRole } from "@/lib/fief/roles";
 import { isTransactionalEmailConfigured, sendTransactionalBatch } from "@/lib/email/transactional";
 
 // FIEF → onglet « Annuaire » : Claire (équipe FIEF, fief_is_manager) choisit un ou plusieurs annuaires
@@ -89,6 +90,13 @@ export interface FiefContact {
   club: string | null;
   postalCode: string | null;
   city: string | null;
+  /** Fonctions (licences, annuaire des présidentes) ; plusieurs licences à la même adresse sont réunies. */
+  roles: FiefRole[];
+  /** Licence(s) telles qu'écrites dans l'extraction (« Dirigeante · Senior F »). */
+  licence: string | null;
+  /** Civilité Madame / Mademoiselle, ou licence féminine (colonne Sexe). */
+  woman: boolean;
+  age: number | null;
   /** Déjà membre de FIEF, demande en cours, ou désinscrite des envois groupés. */
   status: "member" | "applied" | "unsubscribed" | null;
 }
@@ -99,11 +107,13 @@ export async function loadFiefContacts(listIds: string[]): Promise<ActionResult<
     await requireManager();
     if (listIds.length === 0) return { contacts: [], mailingReady: true };
     const service = createServiceClient();
+    const { data: lists } = await service.from("registration_contact_lists").select("id, name").in("id", listIds);
+    const listName = new Map((lists ?? []).map((l) => [l.id, l.name]));
     const [rows, members, applications, unsub] = await Promise.all([
       fetchAll((from, to) =>
         service
           .from("registration_contact_list_members")
-          .select("id, list_id, civility, first_name, last_name, name, email, email_secondary, club, postal_code, city")
+          .select("id, list_id, civility, first_name, last_name, name, email, email_secondary, club, postal_code, city, extra")
           .in("list_id", listIds)
           .order("last_name", { ascending: true, nullsFirst: false })
           .order("id")
@@ -119,14 +129,28 @@ export async function loadFiefContacts(listIds: string[]): Promise<ActionResult<
     const appliedSet = new Set(applications.map((a) => lower(a.email)));
     const unsubSet = unsub.set;
 
-    const seen = new Set<string>();
+    const byEmail = new Map<string, FiefContact>();
     const contacts: FiefContact[] = [];
     for (const r of rows) {
       // Email principal (perso) ; l'email secondaire (souvent l'adresse officielle du club) seulement à défaut.
       const email = lower(r.email) || lower(r.email_secondary);
-      if (!email || seen.has(email)) continue;
-      seen.add(email);
-      contacts.push({
+      if (!email) continue;
+      const extra = (r.extra as Record<string, string> | null) ?? {};
+      const roles = rolesOf(extra["Code catégorie"], listName.get(r.list_id) ?? "");
+      const licence = extra["Sous catégorie"]?.trim() || null;
+      const civ = lower(r.civility).replace(/\./g, "");
+      const woman = ["madame", "mademoiselle", "mme", "mlle"].includes(civ) || lower(extra["Sexe"]) === "f";
+      const age = Number.parseInt(extra["Age"] ?? "", 10);
+      const known = byEmail.get(email);
+      if (known) {
+        // Même adresse (ex. une mère et sa fille licenciées) : un seul e-mail, fonctions réunies.
+        known.roles = [...new Set([...known.roles, ...roles])];
+        if (licence && !known.licence?.includes(licence)) known.licence = known.licence ? `${known.licence} · ${licence}` : licence;
+        known.woman ||= woman;
+        if (Number.isFinite(age) && (known.age == null || age > known.age)) known.age = age;
+        continue;
+      }
+      const contact: FiefContact = {
         id: r.id,
         listId: r.list_id,
         civility: r.civility,
@@ -136,8 +160,14 @@ export async function loadFiefContacts(listIds: string[]): Promise<ActionResult<
         club: r.club,
         postalCode: r.postal_code,
         city: r.city,
+        roles,
+        licence,
+        woman,
+        age: Number.isFinite(age) ? age : null,
         status: unsubSet.has(email) ? "unsubscribed" : memberSet.has(email) ? "member" : appliedSet.has(email) ? "applied" : null,
-      });
+      };
+      byEmail.set(email, contact);
+      contacts.push(contact);
     }
     // La table des désinscriptions n'existe pas encore (SQL non appliqué) : envoi bloqué, la liste reste consultable.
     return { contacts, mailingReady: unsub.ready };

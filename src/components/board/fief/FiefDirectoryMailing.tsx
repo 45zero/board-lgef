@@ -17,6 +17,7 @@ import {
   type FiefMailingDraft,
   type FiefMailingRow,
 } from "@/app/actions/fief-mailing";
+import { FIEF_ROLES, type FiefRole } from "@/lib/fief/roles";
 
 // FIEF → onglet « Annuaire » : choisir un ou plusieurs annuaires (gérés dans Cartographie → Annuaires),
 // filtrer (femmes, département, déjà membres), cocher ou prendre toute la liste, écrire le message et
@@ -44,7 +45,6 @@ const normalize = (s: string) =>
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
 
-const isWoman = (c: FiefContact) => ["madame", "mademoiselle", "mme", "mlle"].includes(normalize(c.civility ?? "").replace(/\./g, "").trim());
 const department = (c: FiefContact) => (c.postalCode ?? "").trim().slice(0, 2);
 const fullName = (c: FiefContact) => [c.firstName, c.lastName].filter(Boolean).join(" ");
 
@@ -82,6 +82,7 @@ export function FiefDirectoryMailing() {
   const [dept, setDept] = useState("");
   const [womenOnly, setWomenOnly] = useState(false);
   const [hideKnown, setHideKnown] = useState(true);
+  const [roles, setRoles] = useState<Set<FiefRole>>(new Set());
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [limit, setLimit] = useState(PAGE);
 
@@ -150,17 +151,31 @@ export function FiefDirectoryMailing() {
     if (draft) localStorage.setItem(DRAFT_KEY, JSON.stringify(withButton ? draft : { ...draft, buttonUrl: "" }));
   }, [draft, withButton]);
 
-  const filtered = useMemo(() => {
+  // Tous les filtres sauf la fonction (pour compter chaque fonction), puis la fonction (au moins une des cochées).
+  const baseFiltered = useMemo(() => {
     const q = normalize(query.trim());
     return (contacts ?? []).filter((c) => {
       if (c.status === "unsubscribed") return false;
       if (hideKnown && (c.status === "member" || c.status === "applied")) return false;
-      if (womenOnly && !isWoman(c)) return false;
+      if (womenOnly && !c.woman) return false;
       if (dept === "autre" ? DEPARTMENTS.some(([d]) => d === department(c)) : dept && department(c) !== dept) return false;
-      if (q && !normalize([c.firstName, c.lastName, c.email, c.club, c.city, c.postalCode].filter(Boolean).join(" ")).includes(q)) return false;
+      if (q && !normalize([c.firstName, c.lastName, c.email, c.club, c.city, c.postalCode, c.licence].filter(Boolean).join(" ")).includes(q)) return false;
       return true;
     });
   }, [contacts, query, dept, womenOnly, hideKnown]);
+  const filtered = useMemo(
+    () => (roles.size === 0 ? baseFiltered : baseFiltered.filter((c) => c.roles.some((r) => roles.has(r)))),
+    [baseFiltered, roles]
+  );
+  const roleCounts = useMemo(() => {
+    const n = new Map<FiefRole, number>();
+    for (const c of baseFiltered) for (const r of c.roles) n.set(r, (n.get(r) ?? 0) + 1);
+    return n;
+  }, [baseFiltered]);
+  const toggleRole = (r: FiefRole) => {
+    setRoles((prev) => (prev.has(r) ? new Set([...prev].filter((x) => x !== r)) : new Set([...prev, r])));
+    setLimit(PAGE);
+  };
 
   const counts = useMemo(() => {
     const all = contacts ?? [];
@@ -277,7 +292,7 @@ export function FiefDirectoryMailing() {
                   setQuery(e.target.value);
                   setLimit(PAGE);
                 }}
-                placeholder="Nom, club, ville, email…"
+                placeholder="Nom, club, ville, email, licence…"
                 className="min-w-0 flex-1 bg-transparent py-1.5 text-xs outline-none"
               />
               {query && (
@@ -304,6 +319,33 @@ export function FiefDirectoryMailing() {
               <Toggle on={hideKnown} onClick={() => setHideKnown((v) => !v)} /> Écarter les membres FIEF et demandes en cours{counts.known ? ` (${counts.known})` : ""}
             </div>
           </div>
+
+          {roleCounts.size > 0 && (
+            <div>
+              <div className="mb-1.5 flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.08em] text-ink-4">
+                Fonction
+                {roles.size > 0 && (
+                  <button onClick={() => setRoles(new Set())} className="font-sans text-[11px] font-semibold normal-case tracking-normal text-link hover:underline">
+                    Toutes
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {FIEF_ROLES.filter((r) => roleCounts.has(r.id) || roles.has(r.id)).map((r) => {
+                  const on = roles.has(r.id);
+                  return (
+                    <button
+                      key={r.id}
+                      onClick={() => toggleRole(r.id)}
+                      className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${on ? "border-red bg-red text-white" : "border-line bg-card text-ink-2 hover:bg-hover"}`}
+                    >
+                      {r.label} <span className={on ? "text-white/75" : "text-ink-4"}>{roleCounts.get(r.id) ?? 0}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-ink">
@@ -338,6 +380,7 @@ export function FiefDirectoryMailing() {
                       />
                     </th>
                     <th className="px-2 py-2">Nom</th>
+                    <th className="px-2 py-2">Fonction</th>
                     <th className="px-2 py-2">Club</th>
                     <th className="px-2 py-2">Email</th>
                     <th className="px-2 py-2">Ville</th>
@@ -352,6 +395,10 @@ export function FiefDirectoryMailing() {
                       <td className="max-w-[160px] truncate px-2 py-1.5 font-semibold text-ink">
                         {fullName(c) || "—"}
                         {c.status && <span className="ml-1.5 rounded-full bg-subtle px-1.5 py-0.5 text-[9px] font-bold text-ink-3">{STATUS_LABEL[c.status]}</span>}
+                      </td>
+                      <td className="max-w-[150px] truncate px-2 py-1.5 text-ink-3" title={c.licence ?? undefined}>
+                        {c.licence ?? (c.roles.map((r) => FIEF_ROLES.find((x) => x.id === r)?.label).join(" · ") || "—")}
+                        {c.age != null && <span className="text-ink-4"> · {c.age} ans</span>}
                       </td>
                       <td className="max-w-[160px] truncate px-2 py-1.5 text-ink-2">{c.club ?? "—"}</td>
                       <td className="max-w-[200px] truncate px-2 py-1.5 text-ink-2">{c.email}</td>
