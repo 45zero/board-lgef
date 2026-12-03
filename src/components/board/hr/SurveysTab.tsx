@@ -12,6 +12,7 @@ import {
   saveSurvey,
   type SurveyInbox,
   type SurveyListItem,
+  type PendingSurvey,
   type SurveyStatsData,
   type SurveyTarget,
 } from "@/app/actions/hr-surveys";
@@ -21,9 +22,11 @@ import {
   QUESTION_TYPES,
   RECURRENCE_LABELS,
   TEMPLATES,
+  currentPeriod,
   isOpen,
   newQuestion,
   parisDay,
+  periodLabel,
   type Audience,
   type Question,
   type Recurrence,
@@ -357,6 +360,7 @@ function ManageView() {
           locked={(editing.responses ?? 0) > 0}
           today={today}
           onClose={() => setEditing(null)}
+          onChanged={() => setRefresh((n) => n + 1)}
           onSaved={(msg) => {
             setEditing(null);
             show(msg);
@@ -381,8 +385,27 @@ function IconBtn({ title, onClick, children }: { title: string; onClick: () => v
 
 const fieldLabel = "mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-ink-4";
 
-function SurveyBuilder({ id, initial, today, locked, onClose, onSaved }: { id: string | null; initial: SurveyDraft; today: string; locked: boolean; onClose: () => void; onSaved: (msg: string) => void }) {
+function SurveyBuilder({
+  id,
+  initial,
+  today,
+  locked,
+  onClose,
+  onSaved,
+  onChanged,
+}: {
+  id: string | null;
+  initial: SurveyDraft;
+  today: string;
+  locked: boolean;
+  onClose: () => void;
+  onSaved: (msg: string) => void;
+  onChanged: () => void;
+}) {
   const [d, setD] = useState<SurveyDraft>(initial);
+  // Enquête créée par « Tester sur moi » (fermée) : la suite l'enregistre au lieu d'en créer une autre.
+  const [savedId, setSavedId] = useState<string | null>(id);
+  const [preview, setPreview] = useState<PendingSurvey | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof SurveyDraft>(k: K, v: SurveyDraft[K]) => setD((x) => ({ ...x, [k]: v }));
@@ -400,7 +423,7 @@ function SurveyBuilder({ id, initial, today, locked, onClose, onSaved }: { id: s
     setBusy(true);
     setError(null);
     try {
-      const r = unwrap(await saveSurvey(id, d));
+      const r = unwrap(await saveSurvey(savedId, d));
       onSaved(id ? "Enquête enregistrée." : r.notified ? `Enquête lancée : ${r.notified} personne${r.notified > 1 ? "s" : ""} prévenue${r.notified > 1 ? "s" : ""}.` : "Enquête créée.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Enregistrement impossible.");
@@ -408,8 +431,34 @@ function SurveyBuilder({ id, initial, today, locked, onClose, onSaved }: { id: s
     }
   };
 
+  // « Tester sur moi » : enregistre (fermée si elle est nouvelle, sans notifier personne) puis ouvre la
+  // vraie fenêtre de réponse en aperçu, sans rien enregistrer ni compter.
+  const test = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = unwrap(await saveSurvey(savedId, id ? d : { ...d, active: false }));
+      setSavedId(r.id);
+      onChanged();
+      setPreview({ survey: { ...d, id: r.id, createdAt: "" }, period: currentPeriod(d, today), periodLabel: periodLabel(d, currentPeriod(d, today)) });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Enregistrement impossible.");
+    }
+    setBusy(false);
+  };
+
   return (
     <div className="fixed inset-0 z-[70] flex items-stretch justify-center bg-black/45 p-0 sm:p-6" onClick={onClose}>
+      {preview && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/45 p-4" onClick={(e) => (e.stopPropagation(), setPreview(null))}>
+          <div className="relative w-full max-w-lg overflow-hidden rounded-modal bg-card shadow-modal" onClick={(e) => e.stopPropagation()}>
+            <button onClick={() => setPreview(null)} className="absolute right-3 top-3 z-10 rounded-full p-1.5 text-white/70 hover:bg-white/10 hover:text-white" aria-label="Fermer l'aperçu">
+              <X size={18} />
+            </button>
+            <SurveyAnswerCard pending={preview} preview onDone={() => setPreview(null)} onLater={() => setPreview(null)} />
+          </div>
+        </div>
+      )}
       <div className="flex w-full max-w-3xl flex-col overflow-hidden bg-card shadow-modal sm:rounded-modal" onClick={(e) => e.stopPropagation()}>
         <header className="flex items-center gap-3 border-b border-line px-6 py-4">
           <div className="min-w-0 flex-1">
@@ -510,11 +559,14 @@ function SurveyBuilder({ id, initial, today, locked, onClose, onSaved }: { id: s
 
         <footer className="flex flex-wrap items-center gap-3 border-t border-line bg-panel/60 px-6 py-4">
           <p className="min-w-0 flex-1 text-[11px] text-ink-4">
-            {id ? "Les réponses déjà reçues sont conservées." : d.startsOn <= today ? "À l'enregistrement, chaque personne concernée reçoit une notification." : "L'enquête s'ouvrira à la date choisie (invitation au lancement du board)."}
+            {id ? "Les réponses déjà reçues sont conservées." : savedId ? "Enregistrée fermée pour le test : « Lancer » l'ouvre et prévient le public." : d.startsOn <= today ? "À l'enregistrement, chaque personne concernée reçoit une notification." : "L'enquête s'ouvrira à la date choisie (invitation au lancement du board)."}
           </p>
           {error && <p className="w-full text-xs font-semibold text-bad">{error}</p>}
           <button onClick={onClose} className="rounded-btn px-3 py-2 text-[13px] font-semibold text-ink-3 hover:text-ink">
             Annuler
+          </button>
+          <button onClick={() => void test()} disabled={busy} className="flex items-center gap-1.5 rounded-btn border border-line bg-card px-3.5 py-2.5 text-[13px] font-bold text-ink-2 transition hover:border-line-strong hover:text-ink disabled:opacity-50" title="Voir la fenêtre exactement comme le public, sans notifier personne ni enregistrer votre réponse">
+            🧪 Tester sur moi
           </button>
           <button onClick={save} disabled={busy} className="flex items-center gap-2 rounded-btn bg-red px-5 py-2.5 text-[13px] font-bold text-white shadow-btn-red transition hover:scale-[1.02] disabled:opacity-50">
             {busy && <Loader2 size={14} className="animate-spin" />}

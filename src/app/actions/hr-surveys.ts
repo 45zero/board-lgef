@@ -250,7 +250,7 @@ export const saveSurvey = async (id: string | null, draft: SurveyDraft) =>
     const db = hrDb(v.service);
     if (id) {
       if (!isUuid(id)) throw new Error("Enquête inconnue.");
-      const { data: before } = await db.from("hr_surveys").select("questions, anonymous").eq("id", id).maybeSingle();
+      const { data: before } = await db.from("hr_surveys").select("questions, anonymous, active").eq("id", id).maybeSingle();
       if (!before) throw new Error("Enquête introuvable.");
       // Questions déjà répondues : identifiant gardé, type figé (sinon les statistiques mélangeraient).
       const old = new Map(((before as { questions: Question[] }).questions ?? []).map((q) => [q.id, q]));
@@ -264,7 +264,10 @@ export const saveSurvey = async (id: string | null, draft: SurveyDraft) =>
       }
       const { error } = await db.from("hr_surveys").update({ ...row, updated_at: new Date().toISOString() }).eq("id", id);
       if (error) throw new Error(error.message);
-      return { id, notified: 0 };
+      // Ouverte pour la première fois (créée fermée, par ex. « Tester sur moi ») : le public est prévenu.
+      const firstOpening = !(before as { active: boolean }).active && row.active && (count ?? 0) === 0 && row.starts_on <= parisDay();
+      const notified = firstOpening ? await notifyAudience(v, { id, title: row.title, audience: row.audience, recurrence: row.recurrence }) : 0;
+      return { id, notified };
     }
     const { data, error } = await db.from("hr_surveys").insert({ ...row, created_by: v.userId }).select("id").single();
     if (error) throw new Error(error.message);

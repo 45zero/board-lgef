@@ -5,7 +5,7 @@ import { Loader2, Lock, X } from "lucide-react";
 import { getPendingSurveys, submitSurveyResponse, type PendingSurvey } from "@/app/actions/hr-surveys";
 import { unwrap } from "@/lib/board/actionResult";
 import { OPEN_SURVEY } from "@/lib/board/deepLink";
-import { levelOf, RECURRENCE_LABELS, type Answers } from "@/lib/hr/surveys";
+import { levelOf, RECURRENCE_LABELS, scoreOf, type Answers } from "@/lib/hr/surveys";
 import { ChoiceInput, LevelStyle, SmileyInput, StarInput } from "@/components/board/hr/surveyUi";
 
 // Enquêtes RH : formulaire de réponse (aussi dans Effectif → Enquêtes) et fenêtre d'invitation au
@@ -16,7 +16,8 @@ import { ChoiceInput, LevelStyle, SmileyInput, StarInput } from "@/components/bo
 
 const SNOOZE_MS = 5 * 60 * 1000;
 
-export function SurveyAnswerCard({ pending, onDone, onLater, framed = true }: { pending: PendingSurvey; onDone: (score: number | null) => void; onLater?: () => void; framed?: boolean }) {
+/** preview : « Tester sur moi » — même fenêtre, réponse vérifiée mais NI enregistrée NI comptée. */
+export function SurveyAnswerCard({ pending, onDone, onLater, framed = true, preview = false }: { pending: PendingSurvey; onDone: (score: number | null) => void; onLater?: () => void; framed?: boolean; preview?: boolean }) {
   const { survey } = pending;
   const [answers, setAnswers] = useState<Answers>({});
   const [busy, setBusy] = useState(false);
@@ -32,7 +33,7 @@ export function SurveyAnswerCard({ pending, onDone, onLater, framed = true }: { 
     setBusy(true);
     setError(null);
     try {
-      const { score } = unwrap(await submitSurveyResponse(survey.id, answers));
+      const { score } = preview ? { score: scoreOf(survey.questions, answers) } : unwrap(await submitSurveyResponse(survey.id, answers));
       setThanks(score);
       window.setTimeout(() => onDone(score), 1600);
     } catch (e) {
@@ -95,7 +96,11 @@ export function SurveyAnswerCard({ pending, onDone, onLater, framed = true }: { 
 
       <div className="flex flex-wrap items-center gap-3 border-t border-line bg-panel/60 px-6 py-4">
         <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-ink-4">
-          {survey.anonymous ? (
+          {preview ? (
+            <>
+              <span className="text-[13px]">🧪</span> <b className="text-ink-2">Aperçu</b> : votre réponse ne sera ni enregistrée ni comptée.
+            </>
+          ) : survey.anonymous ? (
             <>
               <span className="text-[13px]">🕶️</span> <b className="text-ink-2">Anonyme</b> : votre nom n&rsquo;est pas enregistré avec la réponse, pas même pour les RH.
             </>
