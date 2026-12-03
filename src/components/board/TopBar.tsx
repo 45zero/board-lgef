@@ -40,7 +40,7 @@ export function TopBar({
   return (
     <>
       {/* relative z-40 : le backdrop-blur crée un contexte d'empilement — sans z-index, le volet des notifications passerait sous le contenu. */}
-      <header className={`relative z-40 flex h-[62px] shrink-0 items-center gap-4 rounded-btn border border-line bg-card/80 px-4 shadow-bar backdrop-blur ${brand ? "mx-4 mt-4" : "rounded-none border-x-0 border-t-0"}`}>
+      <header className={`relative z-40 flex h-[62px] shrink-0 items-center gap-3 ${brand ? "mx-4 mt-4 rounded-btn border border-line bg-card/80 px-4 shadow-bar backdrop-blur" : "mt-2 px-4"}`}>
         {brand && (
         <div className="flex items-center gap-2">
           <Image src="/lgef-logo.png" alt="Ligue Grand Est de Football" width={34} height={34} className="rounded-lg" />
@@ -54,7 +54,7 @@ export function TopBar({
         </div>
         )}
 
-        <div className="flex items-center gap-1 rounded-full border border-line bg-subtle px-2.5 py-1 text-xs font-semibold text-ink-2">
+        <div className="soft-surface flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[11px] font-bold uppercase tracking-wide text-ink-2">
           <span className="h-1.5 w-1.5 rounded-full bg-good" />
           {appLabel}
           <ChevronRight size={11} className="text-ink-4" />
@@ -82,27 +82,27 @@ export function TopBar({
         <button
           type="button"
           onClick={onToggleTheme}
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink-2 hover:bg-hover"
+          className="soft-surface flex h-10 w-10 items-center justify-center rounded-full text-ink-2 hover:text-ink"
           aria-label="Changer de thème"
         >
-          {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
+          {theme === "light" ? <Moon size={17} strokeWidth={1.75} /> : <Sun size={17} strokeWidth={1.75} />}
         </button>
 
         <button
           type="button"
           onClick={onOpenSettings}
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink-2 hover:bg-hover"
+          className="soft-surface flex h-10 w-10 items-center justify-center rounded-full text-ink-2 hover:text-ink"
           aria-label="Paramètres du board"
         >
-          <Settings size={16} />
+          <Settings size={17} strokeWidth={1.75} />
         </button>
 
-        <button type="button" onClick={() => setProfileOpen(true)} className="flex items-center gap-2 rounded-full pr-1 hover:bg-hover" title="Mon profil">
+        <button type="button" onClick={() => setProfileOpen(true)} className="soft-surface flex h-10 items-center gap-2 rounded-full pr-3 pl-0.5 hover:text-ink" title="Mon profil">
           {avatarUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- photo du bucket Supabase, domaine non déclaré à next/image
-            <img src={avatarUrl} alt="" className="h-9 w-9 rounded-full object-cover" />
+            <img src={avatarUrl} alt="" className="h-8 w-8 rounded-full object-cover" />
           ) : (
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-red text-xs font-bold text-white">{initials || "?"}</span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-red text-xs font-bold text-white">{initials || "?"}</span>
           )}
           {name && <span className="hidden text-sm font-semibold text-ink-2 lg:inline">{name}</span>}
         </button>

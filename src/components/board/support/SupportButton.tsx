@@ -40,10 +40,10 @@ export function SupportButton({ app, variant = "desktop" }: { app: string | null
         className={
           variant === "mobile"
             ? "flex h-8 w-8 items-center justify-center rounded-full text-white/85 hover:bg-white/10"
-            : "flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink-2 hover:bg-hover"
+            : "soft-surface flex h-10 w-10 items-center justify-center rounded-full text-ink-2 hover:text-ink"
         }
       >
-        <LifeBuoy size={variant === "mobile" ? 17 : 16} />
+        <LifeBuoy size={17} strokeWidth={variant === "mobile" ? 2 : 1.75} />
       </button>
       {/* Hors de la barre du haut : son backdrop-blur piégerait la fenêtre (position fixed). Rendue
           dans la coque (data-theme) pour garder le thème clair / sombre. */}

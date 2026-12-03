@@ -124,7 +124,7 @@ export function HrSpace({ costs }: { costs: ReactNode }) {
                   setTab(t.id);
                   setSelected(null);
                 }}
-                className={`rounded-full px-4 py-1.5 text-[13px] font-bold transition-all ${shownTab === t.id ? "bg-navy text-white shadow-sm" : "text-ink-3 hover:text-ink"}`}
+                className={`rounded-full px-4 py-1.5 text-[13px] font-bold transition-all ${shownTab === t.id ? "nav-on" : "text-ink-3 hover:text-ink"}`}
               >
                 {t.label}
               </button>

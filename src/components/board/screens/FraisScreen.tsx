@@ -968,7 +968,7 @@ export function FraisScreen({ mobile }: { mobile?: { onBack: () => void } } = {}
       <button
         key={t.id}
         onClick={() => setTab(t.id)}
-        className={`flex shrink-0 items-center gap-2 rounded-btn px-3.5 py-2 text-sm font-semibold ${tab === t.id ? "bg-navy text-white" : "bg-card text-ink-2 hover:bg-hover"}`}
+        className={`flex shrink-0 items-center gap-2 rounded-btn px-3.5 py-2 text-sm font-semibold ${tab === t.id ? "nav-on" : "soft-surface text-ink-2 hover:text-ink"}`}
       >
         <Icon size={15} /> {t.label}
         {!!t.badge && <span className={`rounded-full px-1.5 text-[10px] font-bold text-white ${t.badgeTone === "orange" ? "bg-warn" : "bg-red"}`}>{t.badge}</span>}

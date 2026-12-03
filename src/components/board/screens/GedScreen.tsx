@@ -295,7 +295,7 @@ export function GedScreen() {
           <button
             onClick={() => switchView("mine")}
             className={`flex items-center gap-2 rounded-btn px-3 py-2 text-left text-sm font-semibold ${
-              view === "mine" ? "bg-navy text-white" : "text-ink-2 hover:bg-hover"
+              view === "mine" ? "nav-on" : "text-ink-2 hover:bg-hover"
             }`}
           >
             <HardDrive size={14} /> Mon Drive
@@ -303,7 +303,7 @@ export function GedScreen() {
           <button
             onClick={() => switchView("shared")}
             className={`flex items-center gap-2 rounded-btn px-3 py-2 text-left text-sm font-semibold ${
-              view === "shared" ? "bg-navy text-white" : "text-ink-2 hover:bg-hover"
+              view === "shared" ? "nav-on" : "text-ink-2 hover:bg-hover"
             }`}
           >
             <Users size={14} /> Partagé avec moi

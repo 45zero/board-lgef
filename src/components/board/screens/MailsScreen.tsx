@@ -414,7 +414,7 @@ export function MailsScreen() {
   const composeAccountId = editingDraft?.accountId ?? activeAccountId ?? accounts[0].id;
   const boxButton = (active: boolean) =>
     `relative flex items-center gap-2 rounded-btn px-3 py-2 text-left text-sm ${menuOpen ? "w-full" : "h-9 w-9 justify-center px-0"} ${
-      active ? "bg-navy text-white" : "text-ink-2 hover:bg-hover"
+      active ? "nav-on" : "text-ink-2 hover:bg-hover"
     }`;
   const boxHint = multiple ? " · clic droit : boîte par défaut" : "";
 
@@ -519,7 +519,7 @@ export function MailsScreen() {
               title={f.name}
               className={`flex shrink-0 items-center gap-2 rounded-btn px-3 py-2 text-left text-sm font-semibold ${
                 menuOpen ? "w-full" : "h-9 w-9 justify-center px-0"
-              } ${folder === f.id ? "bg-navy text-white" : "text-ink-2 hover:bg-hover"}`}
+              } ${folder === f.id ? "nav-on" : "text-ink-2 hover:bg-hover"}`}
             >
               <f.icon size={16} className="shrink-0" /> {menuOpen && f.name}
             </button>
@@ -551,7 +551,7 @@ export function MailsScreen() {
                 <div
                   key={l.id}
                   className={`group flex w-full items-center justify-between gap-1 rounded-btn px-3 py-2 text-sm ${
-                    folder === l.id ? "bg-navy text-white" : "text-ink-2 hover:bg-hover"
+                    folder === l.id ? "nav-on" : "text-ink-2 hover:bg-hover"
                   }`}
                 >
                   <button onClick={() => setFolder(l.id)} className="flex flex-1 items-center gap-2 truncate text-left">

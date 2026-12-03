@@ -38,7 +38,7 @@ export function DirectoriesWorkspace({ onListsChanged }: { onListsChanged?: () =
 
   const selected = lists?.find((l) => l.id === selectedId);
   const item = (active: boolean) =>
-    `flex w-full items-center gap-2 px-3 py-2 text-left text-xs ${active ? "bg-navy text-white" : "text-ink-2 hover:bg-hover"}`;
+    `flex w-full items-center gap-2 px-3 py-2 text-left text-xs ${active ? "nav-on" : "text-ink-2 hover:bg-hover"}`;
 
   return (
     <div className="flex h-full min-h-0">

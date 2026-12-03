@@ -76,11 +76,11 @@ export function NotificationBell({ variant = "desktop" }: { variant?: "desktop" 
         className={
           mobile
             ? "relative flex h-8 w-8 items-center justify-center rounded-full text-white/85 hover:bg-white/10"
-            : "relative flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink-2 hover:bg-hover"
+            : "soft-surface relative flex h-10 w-10 items-center justify-center rounded-full text-ink-2 hover:text-ink"
         }
         aria-label={`Notifications${unread ? ` (${unread} non lues)` : ""}`}
       >
-        <Bell size={17} />
+        <Bell size={17} strokeWidth={mobile ? 2 : 1.75} />
         {unread > 0 && (
           <span
             className={`absolute flex items-center justify-center rounded-full bg-red font-bold text-white ${

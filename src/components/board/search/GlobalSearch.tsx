@@ -304,8 +304,8 @@ export function GlobalSearch({ onNavigate }: { onNavigate?: (app: string) => voi
     <>
       <div
         ref={wrapRef}
-        className={`ml-2 flex min-w-0 flex-1 items-center gap-2 rounded-btn border px-3 py-2 text-ink-3 transition-colors ${
-          open ? "border-link bg-card ring-2 ring-link/15" : "border-line bg-subtle"
+        className={`flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-full border px-4 text-ink-3 transition-colors ${
+          open ? "border-link bg-card ring-2 ring-link/15" : "soft-surface"
         }`}
       >
         {loading ? <Loader2 size={16} className="shrink-0 animate-spin text-link" /> : <Search size={16} className="shrink-0" />}

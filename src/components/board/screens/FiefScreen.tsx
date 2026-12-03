@@ -6,6 +6,10 @@ import {
   BookUser,
   CalendarDays,
   Check,
+  ClipboardCheck,
+  Inbox,
+  ShieldOff,
+  UsersRound,
   ChevronDown,
   ExternalLink,
   FileText,
@@ -122,26 +126,44 @@ export function FiefScreen() {
   ];
 
   return (
-    <div className="mx-auto max-w-[1480px] space-y-4 p-4">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="mx-auto max-w-[1480px] space-y-4 p-1">
+      {/* Bandeau FIEF : photo réservée à ce module (public/fief/banner.jpg), fondue dans le bleu marine. */}
+      <header className="relative isolate flex min-h-[124px] flex-wrap items-center gap-4 overflow-hidden rounded-panel bg-[#0b1d3c] px-6 py-4 text-white shadow-[0_10px_30px_rgba(11,29,60,0.18)]">
+        <div aria-hidden className="absolute inset-0 -z-10 bg-[linear-gradient(100deg,#0b1d3c_0%,#102a57_45%,#16397a_100%)]" />
+        <div
+          aria-hidden
+          className="absolute inset-y-0 right-0 -z-10 hidden w-[62%] bg-cover bg-center md:block"
+          style={{
+            backgroundImage: "url(/fief/banner.jpg)",
+            maskImage: "linear-gradient(90deg, transparent 0%, #000 28%, #000 78%, transparent 100%)",
+            WebkitMaskImage: "linear-gradient(90deg, transparent 0%, #000 28%, #000 78%, transparent 100%)",
+          }}
+        />
+        <svg aria-hidden viewBox="0 0 600 120" preserveAspectRatio="none" className="absolute bottom-0 right-0 -z-10 h-14 w-[46%]">
+          <path d="M0 120 C 220 96 420 70 600 26 L600 52 C 430 90 240 110 60 120 Z" fill="#e1141b" opacity="0.9" />
+          <path d="M120 120 C 300 104 460 84 600 58 L600 70 C 470 96 320 112 200 120 Z" fill="#ffffff" opacity="0.55" />
+        </svg>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/fief/crest.png" alt="" width={40} height={43} className="h-auto w-10" />
-        <div>
-          <h1 className="text-lg font-extrabold text-ink">
-            <span className="italic">FIEF</span> — Graines d&apos;éducatrices
-          </h1>
-          <p className="text-xs text-ink-3">Femmes Investies dans l&apos;Encadrement du Football</p>
+        <img src="/fief/crest.png" alt="" width={72} height={78} className="h-auto w-[72px] drop-shadow-[0_4px_10px_rgba(0,0,0,0.25)]" />
+        <div className="min-w-0">
+          <h1 className="text-2xl font-extrabold tracking-tight">FIEF — Graines d&apos;éducatrices</h1>
+          <p className="mt-0.5 text-sm text-white/80">Femmes Investies dans l&apos;Encadrement du Football</p>
         </div>
         <div ref={setToolbar} className="ml-auto flex items-center gap-1.5" />
-        <a href={PUBLIC_URL} target="_blank" rel="noopener" className="flex items-center gap-1.5 text-xs font-semibold text-link hover:underline">
-          Ouvrir fief.lgef.fr <ExternalLink size={12} />
+        <a
+          href={PUBLIC_URL}
+          target="_blank"
+          rel="noopener"
+          className="flex items-center gap-2 rounded-full border border-white/50 bg-[#0b1d3c]/40 px-4 py-2 text-sm font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/15"
+        >
+          Ouvrir fief.lgef.fr <ExternalLink size={14} strokeWidth={1.75} />
         </a>
-      </div>
+      </header>
 
       <div className="flex items-start gap-4">
         {/* Navigation : colonne latérale (repliable) sur grand écran */}
         <aside
-          className={`sticky top-4 hidden shrink-0 flex-col gap-0.5 rounded-panel border border-line bg-card p-2 transition-[width] duration-200 lg:flex ${collapsed ? "w-[58px]" : "w-[210px]"}`}
+          className={`soft-surface sticky top-4 hidden shrink-0 flex-col gap-1 rounded-panel p-2 transition-[width] duration-200 lg:flex ${collapsed ? "w-[60px]" : "w-[220px]"}`}
         >
           {tabs.map((t) => {
             const on = tab === t.id;
@@ -150,9 +172,9 @@ export function FiefScreen() {
                 key={t.id}
                 onClick={() => setTab(t.id)}
                 title={collapsed ? t.label : undefined}
-                className={`relative flex items-center gap-2.5 rounded-btn px-2.5 py-2 text-sm font-semibold ${on ? "bg-navy text-white" : "text-ink-2 hover:bg-hover"} ${collapsed ? "justify-center" : ""}`}
+                className={`relative flex items-center gap-3 rounded-btn px-3 py-2.5 text-sm font-semibold transition-colors ${on ? "nav-on" : "text-ink-2 hover:bg-hover hover:text-ink"} ${collapsed ? "justify-center" : ""}`}
               >
-                <t.icon size={17} className="shrink-0" />
+                <t.icon size={18} strokeWidth={1.75} className="shrink-0" />
                 {!collapsed && <span className="min-w-0 flex-1 truncate text-left">{t.label}</span>}
                 {!!t.badge &&
                   (collapsed ? (
@@ -166,9 +188,9 @@ export function FiefScreen() {
           <button
             onClick={toggleSidebar}
             title={collapsed ? "Déplier le menu" : "Replier le menu"}
-            className={`mt-1 flex items-center gap-2 border-t border-line px-2.5 pb-1 pt-2.5 text-xs font-semibold text-ink-4 hover:text-ink ${collapsed ? "justify-center" : ""}`}
+            className={`mt-1 flex items-center gap-3 border-t border-line px-3 pb-1 pt-3 text-xs font-semibold text-ink-3 hover:text-ink ${collapsed ? "justify-center" : ""}`}
           >
-            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            {collapsed ? <PanelLeftOpen size={17} strokeWidth={1.75} /> : <PanelLeftClose size={17} strokeWidth={1.75} />}
             {!collapsed && "Replier"}
           </button>
         </aside>
@@ -181,10 +203,10 @@ export function FiefScreen() {
             key={t.id}
             onClick={() => setTab(t.id)}
             className={`flex items-center gap-2 rounded-btn px-3.5 py-2 text-sm font-semibold ${
-              tab === t.id ? "bg-navy text-white" : "bg-card text-ink-2 hover:bg-hover"
+              tab === t.id ? "nav-on" : "soft-surface text-ink-2 hover:text-ink"
             }`}
           >
-            <t.icon size={15} /> {t.label}
+            <t.icon size={15} strokeWidth={1.75} /> {t.label}
             {!!t.badge && <span className={`rounded-full px-1.5 text-[11px] ${tab === t.id ? "bg-white/20" : "bg-red text-white"}`}>{t.badge}</span>}
           </button>
         ))}
@@ -195,15 +217,20 @@ export function FiefScreen() {
 
       {overview && tab === "home" && (
         <>
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-            <Tile label="Demandes en attente" value={overview.counts.pending} accent />
-            <Tile label="Membres validées" value={overview.counts.members} />
-            <Tile label="En attente d'un parent" value={overview.counts.awaitingParent} />
-            <Tile label="Comptes suspendus" value={overview.counts.suspended} />
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <Tile label="Demandes en attente" value={overview.counts.pending} icon={Inbox} tone="blue" accent />
+            <Tile label="Membres validées" value={overview.counts.members} icon={Users} tone="green" />
+            <Tile label="En attente d'un parent" value={overview.counts.awaitingParent} icon={UsersRound} tone="amber" />
+            <Tile label="Comptes suspendus" value={overview.counts.suspended} icon={ShieldOff} tone="red" />
           </div>
-          <section className="rounded-card border border-line bg-card p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="font-extrabold text-ink">Dernières demandes d&apos;adhésion</h2>
+          <section className="soft-surface rounded-panel p-5">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="flex items-center gap-2.5 text-base font-extrabold text-ink">
+                <span className="icon-disc h-8 w-8 bg-sel-bg text-navy-600">
+                  <FileText size={16} strokeWidth={1.75} />
+                </span>
+                Dernières demandes d&apos;adhésion
+              </h2>
               {overview.pending.length > 0 && (
                 <button onClick={() => setTab("requests")} className="text-xs font-semibold text-link hover:underline">
                   Voir tout →
@@ -211,7 +238,12 @@ export function FiefScreen() {
               )}
             </div>
             {overview.pending.length === 0 ? (
-              <p className="py-6 text-center text-sm text-ink-3">Aucune demande en attente.</p>
+              <div className="flex flex-col items-center gap-3 rounded-card bg-subtle/60 py-10 text-center">
+                <span className="icon-disc h-14 w-14 bg-card text-navy-600 ring-1 ring-line">
+                  <ClipboardCheck size={24} strokeWidth={1.5} />
+                </span>
+                <p className="text-sm font-medium text-ink-3">Aucune demande en attente.</p>
+              </div>
             ) : (
               <div className="divide-y divide-line">
                 {overview.pending.slice(0, 5).map((a) => (
@@ -247,11 +279,34 @@ export function FiefScreen() {
   );
 }
 
-function Tile({ label, value, accent }: { label: string; value: number; accent?: boolean }) {
+const TILE_TONES = {
+  blue: { disc: "bg-[#e8effc] text-[#2457b8] dark:bg-[#2457b8]/20 dark:text-[#9cc2ff]", wave: "#2d66d6" },
+  green: { disc: "bg-[#e3f4ea] text-[#1f7a4d] dark:bg-[#1f7a4d]/25 dark:text-[#6fd4a8]", wave: "#2e9e64" },
+  amber: { disc: "bg-[#fdf0dc] text-[#b86e0e] dark:bg-[#b86e0e]/25 dark:text-[#f0b457]", wave: "#e09a2c" },
+  red: { disc: "bg-[#fde6e7] text-[#c0262d] dark:bg-[#c0262d]/25 dark:text-[#ff9da1]", wave: "#e1141b" },
+} as const;
+
+/** Chiffre clé : icône au trait dans un disque teinté, fine vague de couleur en bas à droite. */
+function Tile({ label, value, icon: Icon, tone, accent }: { label: string; value: number; icon: typeof Users; tone: keyof typeof TILE_TONES; accent?: boolean }) {
+  const t = TILE_TONES[tone];
   return (
-    <div className="rounded-card border border-line bg-card px-4 py-3">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-4">{label}</p>
-      <p className={`mt-0.5 text-2xl font-extrabold ${accent && value > 0 ? "text-red" : "text-ink"}`}>{value}</p>
+    <div className="soft-surface relative flex items-center gap-4 overflow-hidden rounded-panel px-4 py-4">
+      <span className={`icon-disc h-12 w-12 ${t.disc}`}>
+        <Icon size={21} strokeWidth={1.75} />
+      </span>
+      <div className="min-w-0">
+        <p className="truncate text-[11px] font-bold uppercase tracking-wide text-ink-2">{label}</p>
+        <p className={`mt-0.5 text-[26px] font-extrabold leading-none ${accent && value > 0 ? "text-red" : "text-ink"}`}>{value}</p>
+      </div>
+      <svg aria-hidden viewBox="0 0 200 60" preserveAspectRatio="none" className="pointer-events-none absolute bottom-0 right-0 h-10 w-[55%]">
+        <defs>
+          <linearGradient id={`fief-wave-${tone}`} x1="0" x2="1" y1="0" y2="0">
+            <stop offset="0" stopColor={t.wave} stopOpacity="0" />
+            <stop offset="1" stopColor={t.wave} stopOpacity="0.22" />
+          </linearGradient>
+        </defs>
+        <path d="M0 60 C 70 58 130 40 200 8 L200 60 Z" fill={`url(#fief-wave-${tone})`} />
+      </svg>
     </div>
   );
 }

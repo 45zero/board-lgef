@@ -2456,7 +2456,7 @@ export function PublicationScreen() {
                   setSettingsSection(null);
                 }}
                 className={`flex w-full items-center justify-between gap-2.5 rounded-btn px-3 py-2.5 text-left text-sm font-semibold transition-colors ${
-                  tab === t.id && !settingsOpen ? "bg-navy text-white" : "text-ink-2 hover:bg-hover"
+                  tab === t.id && !settingsOpen ? "nav-on" : "text-ink-2 hover:bg-hover"
                 }`}
               >
                 <span className="flex items-center gap-2.5">
@@ -2488,7 +2488,7 @@ export function PublicationScreen() {
                   <button
                     key={id}
                     onClick={() => setSettingsSection(id)}
-                    className={`block w-full rounded-btn px-3 py-2 text-left text-sm font-semibold ${settingsSection === id ? "bg-navy text-white" : "text-ink-2 hover:bg-hover"}`}
+                    className={`block w-full rounded-btn px-3 py-2 text-left text-sm font-semibold ${settingsSection === id ? "nav-on" : "text-ink-2 hover:bg-hover"}`}
                   >
                     {text}
                   </button>

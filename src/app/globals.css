@@ -212,3 +212,64 @@ html[data-fief-theme="dark"] .fief-theme {
   --f-warn-border: #5a2a2e;
   color-scheme: dark;
 }
+
+/* ── Refonte 03/12 (maquette FIEF) ─────────────────────────────────────────────────────────────
+   Fond du board : bleu très clair, deux halos discrets et une vague douce en bas à droite. */
+@layer components {
+.board-bg {
+  background-color: #f1f5fb;
+  background-image:
+    radial-gradient(1100px 520px at 88% -8%, rgba(43, 99, 217, 0.09), transparent 62%),
+    radial-gradient(900px 520px at -6% 108%, rgba(11, 29, 60, 0.06), transparent 60%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 400' preserveAspectRatio='none'%3E%3Cpath d='M0 300 C 360 200 720 380 1080 260 S 1440 220 1440 220 V400 H0Z' fill='%23dfe8f6' fill-opacity='.55'/%3E%3Cpath d='M0 350 C 420 270 820 400 1440 300 V400 H0Z' fill='%23d4e0f3' fill-opacity='.45'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #f5f8fd 0%, #edf2f9 100%);
+  background-repeat: no-repeat;
+  background-size: auto, auto, 100% 34vh, auto;
+  background-position: 0 0, 0 0, bottom, 0 0;
+}
+[data-theme="dark"].board-bg,
+[data-theme="dark"] .board-bg {
+  background-color: #060c18;
+  background-image:
+    radial-gradient(1100px 520px at 88% -8%, rgba(76, 128, 240, 0.12), transparent 62%),
+    radial-gradient(900px 520px at -6% 108%, rgba(76, 128, 240, 0.06), transparent 60%),
+    linear-gradient(180deg, #08101f 0%, #050a15 100%);
+  background-size: auto;
+}
+
+/* Rail des applications : bleu marine plein, icônes claires. */
+.rail-bg {
+  background: linear-gradient(180deg, #0d2247 0%, #0a1a38 100%);
+}
+
+/* Catégorie sélectionnée (rail, menus latéraux, onglets) : dégradé léger, sans effet appuyé. */
+.nav-on {
+  background: linear-gradient(135deg, #1d4ea6 0%, #12305f 100%);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(18, 48, 95, 0.18);
+}
+.rail-on {
+  background: linear-gradient(135deg, #2d66d6 0%, #1f50b5 100%);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(20, 60, 150, 0.35);
+}
+
+/* Éléments posés sur le fond (pastilles de la barre du haut, cartes) : blanc, trait fin, ombre douce. */
+.soft-surface {
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 10px rgba(11, 29, 60, 0.05);
+}
+[data-theme="dark"] .soft-surface {
+  box-shadow: none;
+}
+
+/* Pastille d'icône sobre : icône au trait dans un disque teinté. */
+.icon-disc {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+}

@@ -137,7 +137,7 @@ export function TournoisScreen() {
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
-            className={`flex items-center gap-2 rounded-btn px-3.5 py-2 text-sm font-semibold ${tab === t.id ? "bg-navy text-white" : "bg-card text-ink-2 hover:bg-hover"}`}
+            className={`flex items-center gap-2 rounded-btn px-3.5 py-2 text-sm font-semibold ${tab === t.id ? "nav-on" : "soft-surface text-ink-2 hover:text-ink"}`}
           >
             <t.icon size={15} /> {t.label}
             {!!t.badge && <span className={`rounded-full px-1.5 text-[11px] ${tab === t.id ? "bg-white/20" : "bg-red text-white"}`}>{t.badge}</span>}

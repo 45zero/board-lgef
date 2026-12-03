@@ -82,20 +82,20 @@ export function AppRail({
   const labelOf = useAppLabel();
   return (
     <aside
-      className={`flex min-h-0 shrink-0 flex-col justify-between gap-2 border-r border-line bg-card/70 pb-3 shadow-bar backdrop-blur ${
+      className={`rail-bg flex min-h-0 shrink-0 flex-col justify-between gap-2 pb-3 text-white ${
         nav === "rail" ? "w-[74px] items-center" : "w-[220px]"
       }`}
     >
       {/* Le rail monte jusqu'en haut de l'écran : logo et nom de la Ligue en tête. Hauteur calée sur la
           barre du haut (62 px) : le trait sous le logo prolonge le bas de la barre. */}
-      <div className={`flex h-[62px] shrink-0 items-center border-b border-line ${nav === "rail" ? "w-full flex-col justify-center gap-0.5 px-1" : "gap-2.5 px-4"}`}>
-        <Image src="/lgef-logo.png" alt="Ligue du Grand Est de Football" width={nav === "rail" ? 30 : 36} height={nav === "rail" ? 30 : 36} className="shrink-0 rounded-lg" />
+      <div className={`flex h-[78px] shrink-0 items-center ${nav === "rail" ? "w-full flex-col justify-center gap-0.5 px-1" : "gap-2.5 px-4"}`}>
+        <Image src="/lgef-logo.png" alt="Ligue du Grand Est de Football" width={nav === "rail" ? 32 : 36} height={nav === "rail" ? 32 : 36} className="shrink-0 rounded-lg" />
         {nav === "rail" ? (
-          <span className="text-center text-[7px] font-extrabold uppercase leading-[1.15] tracking-wide text-ink-2">Ligue du Grand Est</span>
+          <span className="text-center text-[7px] font-extrabold uppercase leading-[1.15] tracking-wide text-white/85">Ligue du Grand Est</span>
         ) : (
           <span className="min-w-0 leading-tight">
-            <span className="block text-sm font-extrabold text-ink">Ligue du Grand Est</span>
-            <span className="block font-mono text-[9px] uppercase tracking-[0.12em] text-ink-4">de Football</span>
+            <span className="block text-sm font-extrabold text-white">Ligue du Grand Est</span>
+            <span className="block font-mono text-[9px] uppercase tracking-[0.12em] text-white/50">de Football</span>
           </span>
         )}
       </div>
@@ -109,7 +109,7 @@ export function AppRail({
         <button
           type="button"
           onClick={() => onToggleNav(nav === "rail" ? "list" : "rail")}
-          className="mb-2 flex h-9 w-9 items-center justify-center self-center rounded-btn text-ink-3 hover:bg-hover"
+          className="mb-2 flex h-9 w-9 items-center justify-center self-center rounded-btn text-white/70 hover:bg-white/10 hover:text-white"
           aria-label="Changer la disposition du rail"
         >
           {nav === "rail" ? <List size={16} /> : <LayoutGrid size={16} />}
@@ -126,15 +126,15 @@ export function AppRail({
               title={[labelOf(item).label, ...(hidden.has(item.id) ? ["masqué : visible seulement des administrateurs"] : []), ...(itemBadges ?? []).map((b) => b.title)].join(" — ")}
               onClick={() => onSelectApp(item.id)}
               className={`group relative flex items-center rounded-btn transition-colors ${
-                nav === "rail" ? "h-[50px] w-[50px] justify-center" : "gap-3 px-3 py-2.5"
+                nav === "rail" ? "h-[46px] w-[46px] justify-center" : "gap-3 px-3 py-2.5"
               } ${
                 isActive
-                  ? "bg-navy text-white"
-                  : "text-ink-2 hover:bg-hover"
+                  ? "rail-on"
+                  : "text-white/75 hover:bg-white/10 hover:text-white"
               }`}
             >
               <span className={hidden.has(item.id) ? "opacity-50" : ""}>
-                <Icon size={18} />
+                <Icon size={19} />
               </span>
               {nav === "list" && <span className={`text-sm font-semibold ${hidden.has(item.id) ? "opacity-60" : ""}`}>{labelOf(item).label}</span>}
               {hidden.has(item.id) && (

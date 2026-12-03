@@ -210,8 +210,8 @@ function QuickDropInner({ canExpense, canMedia, proposal }: { canExpense: boolea
           type="button"
           onClick={() => inputRef.current?.click()}
           title={`Glisser ou cliquer — ${tooltip}`}
-          className={`flex h-9 items-center gap-2 rounded-full border border-dashed pl-1 pr-3.5 text-xs font-bold transition-all ${
-            dragging ? "scale-105 border-link bg-sel-bg text-link ring-4 ring-link/15" : "border-line-strong text-ink-2 hover:border-link hover:bg-hover hover:text-ink"
+          className={`flex h-10 items-center gap-2 rounded-full border pl-1.5 pr-4 text-xs font-bold transition-all ${
+            dragging ? "scale-105 border-dashed border-link bg-sel-bg text-link ring-4 ring-link/15" : "soft-surface text-ink-2 hover:border-link hover:text-ink"
           }`}
         >
           <span className={`flex h-7 w-7 items-center justify-center rounded-full ${dragging ? "bg-link text-white" : "bg-subtle text-ink-3"}`}>

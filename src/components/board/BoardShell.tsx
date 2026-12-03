@@ -178,7 +178,7 @@ export function BoardShell() {
     );
 
   return (
-    <div data-theme={theme} className="min-h-screen bg-shell relative overflow-hidden">
+    <div data-theme={theme} className="board-bg relative min-h-screen overflow-hidden">
       {/* Rail : collé aux bords de la fenêtre, il monte jusqu'en haut (logo de la Ligue en tête), la barre du
           haut (collée au rail et au bord) et le contenu à sa droite. Dock : barre du haut pleine largeur, comme avant. */}
       <div className={`relative flex h-screen ${prefs.navStyle === "rail" ? "" : "flex-col"}`}>

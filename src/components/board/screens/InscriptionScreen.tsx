@@ -1430,7 +1430,7 @@ export function InscriptionScreen() {
   const selectedEvent = view?.kind === "event" ? events.find((e) => e.id === view.id) : undefined;
   const section = "px-3 pb-1 pt-3 text-[10px] font-mono uppercase tracking-[0.1em] text-ink-4";
   const item = (active: boolean) =>
-    `flex w-full items-center gap-2 px-3 py-2 text-left text-xs ${active ? "bg-navy text-white" : "text-ink-2 hover:bg-hover"}`;
+    `flex w-full items-center gap-2 px-3 py-2 text-left text-xs ${active ? "nav-on" : "text-ink-2 hover:bg-hover"}`;
 
   return (
     <div className="flex h-full min-h-0">

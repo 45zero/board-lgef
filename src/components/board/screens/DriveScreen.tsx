@@ -249,7 +249,7 @@ export function DriveScreen() {
                           setSelectedEvent(null);
                         }}
                         className={`flex w-full items-center justify-between rounded-btn px-2 py-1.5 text-left text-xs font-semibold ${
-                          selectedMonthKey === g.key && !search ? "bg-navy text-white" : "text-ink-2 hover:bg-hover"
+                          selectedMonthKey === g.key && !search ? "nav-on" : "text-ink-2 hover:bg-hover"
                         }`}
                       >
                         {g.monthLabel}
