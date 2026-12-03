@@ -7,7 +7,8 @@ import { useOpenTeamCard } from "@/components/board/team/TeamCardOpener";
 import { MapPopup } from "@/components/board/calendar/MapPopup";
 import { useEffect, useState } from "react";
 import { X, Check, ChevronRight, ChevronDown, CalendarDays, MapPin, Map as MapIcon, Loader2, Send, FileText, Search, Eye, Paperclip, Clock } from "lucide-react";
-import { Composer } from "@/components/board/screens/PublicationScreen";
+import { Composer, NetworkIcon, chipLabel } from "@/components/board/screens/PublicationScreen";
+import { listPendingFlaggedComments, moderateComment, type PendingModerationRow } from "@/app/actions/social";
 import { getMediaPublication, type MediaPublication } from "@/lib/board/mediaPublications";
 import { createClient } from "@/lib/supabase/client";
 import { useLiveRefresh } from "@/components/board/live/LiveProvider";
@@ -1043,6 +1044,95 @@ function CardRow({ item, onOpen }: { item: DashboardActionItem; onOpen: () => vo
 }
 
 /**
+ * Commentaires signalés par la modération, encore à trancher : on lit le commentaire et la raison
+ * du signalement, puis on décide sur place (masquer, rétablir, supprimer, non haineux). Chaque
+ * décision le retire de la liste, comme du compteur de l'accueil.
+ */
+function FlaggedCommentList({ onChanged }: { onChanged: () => void }) {
+  const [rows, setRows] = useState<PendingModerationRow[] | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  useEffect(() => {
+    listPendingFlaggedComments()
+      .then(setRows)
+      .catch(() => setRows([]));
+  }, []);
+
+  const decide = async (row: PendingModerationRow, decision: Parameters<typeof moderateComment>[1]) => {
+    if (decision === "delete" && !confirm("Supprimer définitivement ce commentaire sur le réseau ?")) return;
+    setBusyId(row.id);
+    const res = await moderateComment(row.id, decision).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "Erreur inattendue." }));
+    setBusyId(null);
+    if (res.error) {
+      setErrors((prev) => ({ ...prev, [row.id]: res.error! }));
+      return;
+    }
+    setRows((prev) => (prev ?? []).filter((r) => r.id !== row.id));
+    onChanged();
+  };
+
+  if (rows === null)
+    return (
+      <div className="flex items-center justify-center p-6 text-ink-4">
+        <Loader2 size={18} className="animate-spin" />
+      </div>
+    );
+  if (rows.length === 0) return null;
+
+  const link = "font-semibold hover:underline disabled:opacity-50";
+  return (
+    <>
+      {rows.map((r) => {
+        const busy = busyId === r.id;
+        return (
+          <div key={r.id} className="border-b border-line px-4 py-3 last:border-b-0">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-4">
+              <NetworkIcon networkKey={r.network} size={12} />
+              <span>{chipLabel(r.network)}</span>
+              <span className={`rounded-full px-1.5 py-0.5 font-bold ${r.verdict === "hateful" ? "bg-bad-bg text-bad" : "bg-warn-bg text-warn"}`}>
+                {r.verdict === "hateful" ? "Haineux" : "À vérifier"}
+              </span>
+              {r.action === "hidden" && <span>Masqué en attendant</span>}
+              {r.action === "hide_failed" && <span className="text-bad">Masquage impossible</span>}
+              {r.commented_at && <span>· {fmt(r.commented_at)}</span>}
+            </div>
+            <div className="mt-1 truncate text-[11px] font-semibold text-ink-3">{r.publicationTitle}</div>
+            <p className="mt-1.5 whitespace-pre-wrap rounded-btn bg-subtle px-3 py-2 text-sm text-ink-2">
+              <strong className="text-ink">{r.author ?? "Anonyme"}</strong> : {r.text || <em className="text-ink-4">(sans texte)</em>}
+            </p>
+            {r.reason && <p className="mt-1 text-[11px] italic text-ink-3">{r.reason}</p>}
+            {(errors[r.id] || r.action_error) && <p className="mt-1 text-[11px] text-bad">{errors[r.id] ?? r.action_error}</p>}
+            <div className="mt-2 flex flex-wrap items-center gap-4 text-xs">
+              {busy && <Loader2 size={13} className="animate-spin text-ink-4" />}
+              {r.action === "hidden" ? (
+                <>
+                  <button disabled={busy} onClick={() => void decide(r, "hide")} className={`${link} text-link`}>
+                    Laisser masqué
+                  </button>
+                  <button disabled={busy} onClick={() => void decide(r, "unhide")} className={`${link} text-link`}>
+                    Rétablir
+                  </button>
+                </>
+              ) : (
+                <button disabled={busy} onClick={() => void decide(r, "hide")} className={`${link} text-link`}>
+                  Masquer
+                </button>
+              )}
+              <button disabled={busy} onClick={() => void decide(r, "delete")} className={`${link} text-bad`}>
+                Supprimer
+              </button>
+              <button disabled={busy} onClick={() => void decide(r, "not_hateful")} className={`${link} text-ink-3`}>
+                Non haineux
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/**
  * Popup d'une action du tableau de bord : on traite directement (valider/refuser des frais,
  * accepter une captation, confirmer une présence…) sans quitter l'accueil ; le module complet
  * reste accessible en bas.
@@ -1114,6 +1204,9 @@ export function ActionPopup({
       break;
     case "cartes":
       body = items.length ? items.map((i) => <CardRow key={i.id} item={i} onOpen={onClose} />) : null;
+      break;
+    case "commentaires":
+      body = <FlaggedCommentList onChanged={onChanged} />;
       break;
     case "publier":
       body = items.length ? items.map((i) => <PublishRow key={i.id} item={i} onDone={() => removeItem(i.id)} />) : null;

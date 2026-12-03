@@ -164,6 +164,30 @@ export async function listFlaggedComments(publicationIds: string[]): Promise<Mod
   return (data as ModerationRow[] | null) ?? [];
 }
 
+export type PendingModerationRow = ModerationRow & { publicationTitle: string };
+
+/**
+ * Commentaires encore à trancher, toutes publications confondues (même filtre que le compteur
+ * « Commentaires à vérifier » de l'accueil) — pour décider depuis le popup de l'action.
+ */
+export async function listPendingFlaggedComments(): Promise<PendingModerationRow[]> {
+  const supabase = await requireUser();
+  const { data } = await supabase
+    .from("comment_moderation")
+    .select(
+      "id, publication_id, network, comment_id, author, text, commented_at, verdict, severity, categories, reason, action, action_error, created_at, media_publications(title, events(title))"
+    )
+    .neq("verdict", "ok")
+    .or("action.in.(none,hide_failed),and(verdict.eq.review,action.eq.hidden)")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  type Joined = ModerationRow & { media_publications: { title: string | null; events: { title: string } | null } | null };
+  return ((data ?? []) as unknown as Joined[]).map(({ media_publications: pub, ...row }) => ({
+    ...row,
+    publicationTitle: pub?.events?.title ?? pub?.title ?? "Publication",
+  }));
+}
+
 /**
  * Décision humaine sur un commentaire signalé : masquer, rétablir (démasquer), supprimer sur le
  * réseau, ou marquer « non haineux » (le rétablit s'il avait été masqué automatiquement).

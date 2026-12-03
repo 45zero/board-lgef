@@ -162,13 +162,13 @@ function timeAgo(iso: string) {
   return `le ${new Date(iso).toLocaleDateString("fr-FR")}`;
 }
 
-function NetworkIcon({ networkKey, size }: { networkKey: NetworkKey; size: number }) {
+export function NetworkIcon({ networkKey, size }: { networkKey: NetworkKey; size: number }) {
   if (networkKey === "youtube") return <YoutubeIcon size={size} />;
   if (networkKey === "instagram") return <InstagramIcon size={size} />;
   return <FacebookIcon size={size} />;
 }
 
-function chipLabel(key: NetworkKey) {
+export function chipLabel(key: NetworkKey) {
   if (key === "youtube") return "YouTube";
   if (key === "instagram") return "Instagram";
   return FACEBOOK_REGIONS.find((r) => r.key === key)?.label ?? key;
