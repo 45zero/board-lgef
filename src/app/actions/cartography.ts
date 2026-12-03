@@ -29,23 +29,29 @@ async function requireStaff() {
   return { supabase };
 }
 
-/** Toutes les fiches d'un annuaire (pages de 1000 : PostgREST plafonne chaque réponse). */
+/** Toutes les fiches d'un annuaire (pages de 1000 : PostgREST plafonne chaque réponse ; demandées 4 par 4). */
 export async function listMapContacts(listId: string) {
   const { supabase } = await requireStaff();
-  const all = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase
+  const page = (from: number) =>
+    supabase
       .from("registration_contact_list_members")
       .select(
         "id, name, civility, first_name, last_name, club, club_number, email, email_secondary, phone, address, postal_code, city, lat, lng, geocoded_at, extra"
       )
       .eq("list_id", listId)
       .order("club", { ascending: true, nullsFirst: false })
+      .order("name", { ascending: true })
       .order("id")
       .range(from, from + 999);
-    if (error) throw new Error(error.message);
-    all.push(...(data ?? []));
-    if (!data || data.length < 1000) return all;
+  const all = [];
+  for (let from = 0, n = 1; ; from += n * 1000, n = 4) {
+    const start = from;
+    const results = await Promise.all(Array.from({ length: n }, (_, i) => page(start + i * 1000)));
+    for (const r of results) {
+      if (r.error) throw new Error(r.error.message);
+      all.push(...(r.data ?? []));
+      if (!r.data || r.data.length < 1000) return all;
+    }
   }
 }
 

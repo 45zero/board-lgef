@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Download, FileSpreadsheet, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import {
   listContactLists,
-  listContactListMembers,
+  pageContactListMembers,
+  listContactListMemberIds,
+  exportContactListMembers,
   renameContactList,
   deleteContactList,
   createContactListMember,
@@ -17,9 +19,12 @@ import {
 import { parseClubExportRows, personName, formatFrPhone } from "@/lib/board/clubContacts";
 
 export type ContactList = Awaited<ReturnType<typeof listContactLists>>[number];
-type Member = Awaited<ReturnType<typeof listContactListMembers>>[number];
+type Member = Awaited<ReturnType<typeof pageContactListMembers>>["rows"][number];
 
-/** Lignes affichées d'un coup (un annuaire fédéral dépasse le millier de fiches). */
+/**
+ * Fiches chargées d'un coup. La recherche et le tri se font dans la base : l'écran ne reçoit jamais
+ * l'annuaire entier (18 000 fiches pour « Fief »), il reste aussi rapide quelle que soit sa taille.
+ */
 const PAGE = 200;
 
 function normalize(s: string) {
@@ -27,12 +32,6 @@ function normalize(s: string) {
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
-}
-
-function haystack(m: Member) {
-  return normalize(
-    [m.club, m.club_number, m.first_name, m.last_name, m.name, m.email, m.email_secondary, m.phone, m.city, m.postal_code].filter(Boolean).join(" ")
-  );
 }
 
 const FIELDS: { key: keyof ContactMemberInput; label: string; type?: string; wide?: boolean }[] = [
@@ -145,8 +144,13 @@ export function DirectoryManager({
   onDeleted: () => void;
 }) {
   const [members, setMembers] = useState<Member[] | null>(null);
+  /** Fiches de l'annuaire entier / correspondant à la recherche (comptées par la base). */
+  const [listTotal, setListTotal] = useState<number | null>(null);
+  const [total, setTotal] = useState(0);
   const [filter, setFilter] = useState("");
-  const [limit, setLimit] = useState(PAGE);
+  const [query, setQuery] = useState("");
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [selectingAll, setSelectingAll] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<Member | "new" | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -156,26 +160,59 @@ export function DirectoryManager({
   const [otherQuery, setOtherQuery] = useState("");
   const [otherResults, setOtherResults] = useState<Awaited<ReturnType<typeof searchClubContacts>> | null>(null);
 
+  // Recherche envoyée à la base 250 ms après la dernière touche (pas une requête par lettre).
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(filter.trim()), 250);
+    return () => clearTimeout(t);
+  }, [filter]);
+
+  // Ignore les réponses d'une recherche dépassée (on a retapé entre-temps).
+  const requestId = useRef(0);
+  const loadFirstPage = useCallback(async () => {
+    const id = ++requestId.current;
+    const [page, all] = await Promise.all([
+      pageContactListMembers(list.id, query, 0, PAGE),
+      query ? pageContactListMembers(list.id, "", 0, 1) : null,
+    ]);
+    if (id !== requestId.current) return;
+    setMembers(page.rows);
+    setTotal(page.total);
+    setListTotal(all ? all.total : page.total);
+  }, [list.id, query]);
+
+  useEffect(() => {
+    loadFirstPage().catch(() => setMembers([]));
+  }, [loadFirstPage]);
+
   const reload = async () => {
-    setMembers(await listContactListMembers(list.id));
+    await loadFirstPage();
     onChanged();
   };
 
-  useEffect(() => {
-    let alive = true;
-    listContactListMembers(list.id).then((rows) => alive && setMembers(rows));
-    return () => {
-      alive = false;
-    };
-  }, [list.id]);
+  const loadMore = async () => {
+    if (!members) return;
+    setLoadingMore(true);
+    const id = requestId.current;
+    try {
+      const page = await pageContactListMembers(list.id, query, members.length, PAGE);
+      if (id === requestId.current) setMembers((prev) => [...(prev ?? []), ...page.rows]);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
-  const filtered = useMemo(() => {
-    const q = normalize(filter.trim());
-    if (!members) return [];
-    return q ? members.filter((m) => haystack(m).includes(q)) : members;
-  }, [members, filter]);
-  const visible = filtered.slice(0, limit);
-  const allSelected = filtered.length > 0 && filtered.every((m) => selected.has(m.id));
+  const filtered = members ?? [];
+  const allSelected = total > 0 && selected.size >= total && filtered.every((m) => selected.has(m.id));
+
+  const toggleAll = async () => {
+    if (allSelected) return setSelected(new Set());
+    setSelectingAll(true);
+    try {
+      setSelected(new Set(await listContactListMemberIds(list.id, query)));
+    } finally {
+      setSelectingAll(false);
+    }
+  };
 
   const toggle = (id: string) =>
     setSelected((prev) => {
@@ -229,7 +266,7 @@ export function DirectoryManager({
     setExporting(true);
     try {
       const { default: writeXlsxFile } = await import("write-excel-file/browser");
-      const rowsToExport = selected.size > 0 ? filtered.filter((m) => selected.has(m.id)) : filtered;
+      const rowsToExport = await exportContactListMembers(list.id, query, selected.size > 0 ? [...selected] : undefined);
       const extraKeys = [...new Set(rowsToExport.flatMap((m) => Object.keys((m.extra as Record<string, string> | null) ?? {})))];
       const header = ["N° club", "Club", "Civilité", "Prénom", "Nom", "Email principal", "Email secondaire", "Mobile", "Adresse", "Code postal", "Ville", ...extraKeys];
       const rows = rowsToExport.map((m) => {
@@ -291,7 +328,7 @@ export function DirectoryManager({
           </button>
         )}
         <span className="text-xs text-ink-4">
-          {members ? `${members.length} fiche${members.length > 1 ? "s" : ""}` : "Chargement…"}
+          {listTotal !== null ? `${listTotal} fiche${listTotal > 1 ? "s" : ""}` : "Chargement…"}
         </span>
 
         <span className="ml-auto flex flex-wrap items-center gap-2">
@@ -311,12 +348,12 @@ export function DirectoryManager({
               }}
             />
           </label>
-          <button onClick={exportExcel} disabled={exporting || !filtered.length} className={btn}>
+          <button onClick={exportExcel} disabled={exporting || total === 0} className={btn}>
             <Download size={13} /> {exporting ? "Export…" : selected.size ? `Exporter la sélection (${selected.size})` : "Exporter (.xlsx)"}
           </button>
           <button
             onClick={async () => {
-              if (!confirm(`Supprimer l'annuaire « ${list.name} » et ses ${members?.length ?? 0} fiche(s) ? Irréversible.`)) return;
+              if (!confirm(`Supprimer l'annuaire « ${list.name} » et ses ${listTotal ?? 0} fiche(s) ? Irréversible.`)) return;
               await deleteContactList(list.id);
               onDeleted();
             }}
@@ -335,7 +372,6 @@ export function DirectoryManager({
             value={filter}
             onChange={(e) => {
               setFilter(e.target.value);
-              setLimit(PAGE);
             }}
             placeholder="Filtrer : club, n°, nom, email, mobile, ville…"
             className="min-w-0 flex-1 bg-transparent py-1.5 text-xs outline-none"
@@ -414,7 +450,7 @@ export function DirectoryManager({
           <div className="flex h-full items-center justify-center text-sm text-ink-4">Chargement…</div>
         ) : filtered.length === 0 ? (
           <div className="flex h-full items-center justify-center text-sm text-ink-4">
-            {members.length === 0 ? "Annuaire vide — importez un fichier Excel ou créez une fiche." : "Aucune fiche ne correspond au filtre."}
+            {listTotal === 0 ? "Annuaire vide — importez un fichier Excel ou créez une fiche." : "Aucune fiche ne correspond au filtre."}
           </div>
         ) : (
           <table className="w-full text-left text-xs">
@@ -424,8 +460,9 @@ export function DirectoryManager({
                   <input
                     type="checkbox"
                     checked={allSelected}
-                    onChange={() => setSelected(allSelected ? new Set() : new Set(filtered.map((m) => m.id)))}
-                    title={allSelected ? "Tout désélectionner" : `Tout sélectionner (${filtered.length})`}
+                    disabled={selectingAll}
+                    onChange={toggleAll}
+                    title={allSelected ? "Tout désélectionner" : `Tout sélectionner (${total})`}
                   />
                 </th>
                 <th className="px-2 py-2">Club</th>
@@ -437,7 +474,7 @@ export function DirectoryManager({
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {visible.map((m) => (
+              {filtered.map((m) => (
                 <tr key={m.id} onClick={() => setEditing(m)} className={`cursor-pointer hover:bg-hover ${selected.has(m.id) ? "bg-sel-bg" : ""}`}>
                   <td className="px-3 py-1.5" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={selected.has(m.id)} onChange={() => toggle(m.id)} />
@@ -461,9 +498,13 @@ export function DirectoryManager({
             </tbody>
           </table>
         )}
-        {filtered.length > limit && (
-          <button onClick={() => setLimit((l) => l + PAGE)} className="w-full border-t border-line py-2 text-xs font-semibold text-link hover:bg-hover">
-            Afficher plus ({filtered.length - limit} restante{filtered.length - limit > 1 ? "s" : ""})
+        {members && total > members.length && (
+          <button
+            onClick={loadMore}
+            disabled={loadingMore}
+            className="w-full border-t border-line py-2 text-xs font-semibold text-link hover:bg-hover disabled:opacity-50"
+          >
+            {loadingMore ? "Chargement…" : `Afficher plus (${total - members.length} restante${total - members.length > 1 ? "s" : ""})`}
           </button>
         )}
       </div>

@@ -47,12 +47,17 @@ async function fetchAllRows<T>(
   page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
 ): Promise<T[]> {
   const PAGE = 1000;
+  const PARALLEL = 4;
   const all: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await page(from, from + PAGE - 1);
-    if (error) throw new Error(error.message);
-    all.push(...(data ?? []));
-    if (!data || data.length < PAGE) return all;
+  // La première page seule (la plupart des lectures tiennent en une), puis les suivantes par 4.
+  for (let from = 0, n = 1; ; from += n * PAGE, n = PARALLEL) {
+    const start = from;
+    const results = await Promise.all(Array.from({ length: n }, (_, i) => page(start + i * PAGE, start + (i + 1) * PAGE - 1)));
+    for (const { data, error } of results) {
+      if (error) throw new Error(error.message);
+      all.push(...(data ?? []));
+      if (!data || data.length < PAGE) return all;
+    }
   }
 }
 
@@ -312,18 +317,70 @@ export async function deleteContactList(listId: string) {
   if (error) throw new Error(error.message);
 }
 
-export async function listContactListMembers(listId: string) {
+/** Colonnes d'une fiche telles que les écrans les affichent (sans `search`, colonne technique). */
+const MEMBER_COLS =
+  "id, list_id, name, email, club, created_at, first_name, last_name, civility, phone, club_number, email_secondary, address, postal_code, city, lat, lng, geocoded_at, extra";
+
+/** Mots d'une recherche, sans accents ni majuscules (comme la colonne `search`), sans les jokers de LIKE. */
+function searchWords(query: string) {
+  return query
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[%_*\\,()]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 6);
+}
+
+/**
+ * Une page de fiches d'un annuaire, filtrée dans la base (colonne `search` indexée) : l'écran ne charge
+ * jamais plus que ce qu'il affiche, que l'annuaire ait 300 ou 100 000 fiches. Tous les mots doivent figurer.
+ */
+export async function pageContactListMembers(listId: string, query: string, offset: number, limit: number) {
   const { supabase } = await requireStaff();
-  return fetchAllRows((from, to) =>
-    supabase
-      .from("registration_contact_list_members")
-      .select("*")
-      .eq("list_id", listId)
-      .order("club", { ascending: true, nullsFirst: false })
-      .order("name", { ascending: true })
-      .order("id")
-      .range(from, to)
-  );
+  let q = supabase
+    .from("registration_contact_list_members")
+    .select(MEMBER_COLS, { count: "exact" })
+    .eq("list_id", listId);
+  for (const w of searchWords(query)) q = q.like("search", `%${w}%`);
+  const { data, count, error } = await q
+    .order("club", { ascending: true, nullsFirst: false })
+    .order("name", { ascending: true })
+    .order("id")
+    .range(offset, offset + Math.min(Math.max(limit, 1), 500) - 1);
+  if (error) throw new Error(error.message);
+  return { rows: data ?? [], total: count ?? 0 };
+}
+
+/** Identifiants de toutes les fiches qui correspondent à la recherche (case « tout sélectionner »). */
+export async function listContactListMemberIds(listId: string, query: string) {
+  const { supabase } = await requireStaff();
+  const words = searchWords(query);
+  const rows = await fetchAllRows((from, to) => {
+    let q = supabase.from("registration_contact_list_members").select("id").eq("list_id", listId);
+    for (const w of words) q = q.like("search", `%${w}%`);
+    return q.order("id").range(from, to);
+  });
+  return rows.map((r) => r.id);
+}
+
+/** Fiches complètes pour l'export Excel : la sélection si elle est donnée, sinon tout ce qui correspond à la recherche. */
+export async function exportContactListMembers(listId: string, query: string, ids?: string[]) {
+  const { supabase } = await requireStaff();
+  const order = <Q extends { order: (c: string, o?: { ascending?: boolean; nullsFirst?: boolean }) => Q }>(q: Q) =>
+    q.order("club", { ascending: true, nullsFirst: false }).order("name", { ascending: true }).order("id");
+  if (ids && ids.length > 0) {
+    return fetchRowsByIds(ids, (chunk) =>
+      order(supabase.from("registration_contact_list_members").select(MEMBER_COLS).eq("list_id", listId).in("id", chunk))
+    );
+  }
+  const words = searchWords(query);
+  return fetchAllRows((from, to) => {
+    let q = supabase.from("registration_contact_list_members").select(MEMBER_COLS).eq("list_id", listId);
+    for (const w of words) q = q.like("search", `%${w}%`);
+    return order(q).range(from, to);
+  });
 }
 
 export async function addContactListMember(
@@ -523,14 +580,12 @@ export async function importClubContactsIntoList(listId: string, contacts: ClubC
     const { error } = await supabase.from("registration_contact_list_members").insert(toInsert.slice(i, i + 500));
     if (error) throw new Error(error.message);
   }
-  for (let i = 0; i < toUpdate.length; i += 20) {
-    const results = await Promise.all(
-      toUpdate
-        .slice(i, i + 20)
-        .map((u) => supabase.from("registration_contact_list_members").update(u.patch).eq("id", u.id))
-    );
-    const failed = results.find((r) => r.error);
-    if (failed?.error) throw new Error(failed.error.message);
+  // Une requête par lot de 500 fiches (et non une par fiche) : seules les cases transmises sont modifiées.
+  for (let i = 0; i < toUpdate.length; i += 500) {
+    const { error } = await supabase.rpc("bulk_update_contact_list_members", {
+      patches: toUpdate.slice(i, i + 500).map((u) => ({ ...u.patch, id: u.id })),
+    });
+    if (error) throw new Error(error.message);
   }
   return { added: toInsert.length, updated: toUpdate.length };
 }

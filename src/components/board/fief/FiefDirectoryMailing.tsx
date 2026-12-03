@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BookUser, Eye, History, Mail, MessageCircle, Search, Send, X } from "lucide-react";
 import { unwrap } from "@/lib/board/actionResult";
@@ -156,23 +156,31 @@ export function FiefDirectoryMailing({ toolbar = null }: { toolbar?: HTMLElement
   }, [draft, withButton]);
 
   // Tous les filtres sauf la fonction (pour compter chaque fonction), puis la fonction (au moins une des cochées).
+  // Texte de recherche de chaque fiche, préparé une fois au chargement (et non à chaque lettre tapée).
+  const haystacks = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of contacts ?? [])
+      m.set(
+        c.id,
+        normalize(
+          [contactName(c), c.email, c.phone, c.city, c.postalCode, c.clubTown, ...c.clubs, ...c.categories, ...c.districts.map(districtLabel)].filter(Boolean).join(" ")
+        )
+      );
+    return m;
+  }, [contacts]);
+  // La saisie reste fluide : la liste se recalcule juste après la frappe, sans la bloquer.
+  const deferredQuery = useDeferredValue(query);
   const baseFiltered = useMemo(() => {
-    const q = normalize(query.trim());
+    const q = normalize(deferredQuery.trim());
     return (contacts ?? []).filter((c) => {
       if (hideKnown && (c.status === "member" || c.status === "applied" || c.fief)) return false;
       if (adultsOnly && c.age != null && c.age < 18) return false;
       if (womenOnly && !c.woman) return false;
       if (district === "none" ? c.districts.length > 0 : district && !c.districts.includes(district as never)) return false;
-      if (
-        q &&
-        !normalize(
-          [contactName(c), c.email, c.phone, c.city, c.postalCode, c.clubTown, ...c.clubs, ...c.categories, ...c.districts.map(districtLabel)].filter(Boolean).join(" ")
-        ).includes(q)
-      )
-        return false;
+      if (q && !haystacks.get(c.id)?.includes(q)) return false;
       return true;
     });
-  }, [contacts, query, district, adultsOnly, womenOnly, hideKnown]);
+  }, [contacts, haystacks, deferredQuery, district, adultsOnly, womenOnly, hideKnown]);
   const filtered = useMemo(
     () => (roles.size === 0 ? baseFiltered : baseFiltered.filter((c) => c.roles.some((r) => roles.has(r)))),
     [baseFiltered, roles]

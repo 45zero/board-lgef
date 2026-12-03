@@ -33,12 +33,18 @@ async function requireManager() {
 const db = () => createServiceClient() as unknown as SupabaseClient;
 
 async function fetchAll<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) {
+  const PAGE = 1000;
+  const PARALLEL = 4;
   const all: T[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await page(from, from + 999);
-    if (error) throw new Error(error.message);
-    all.push(...(data ?? []));
-    if (!data || data.length < 1000) return all;
+  // La première page seule (la plupart des lectures tiennent en une), puis les suivantes par 4.
+  for (let from = 0, n = 1; ; from += n * PAGE, n = PARALLEL) {
+    const start = from;
+    const results = await Promise.all(Array.from({ length: n }, (_, i) => page(start + i * PAGE, start + (i + 1) * PAGE - 1)));
+    for (const { data, error } of results) {
+      if (error) throw new Error(error.message);
+      all.push(...(data ?? []));
+      if (!data || data.length < PAGE) return all;
+    }
   }
 }
 
