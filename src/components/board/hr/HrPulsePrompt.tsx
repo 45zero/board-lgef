@@ -74,6 +74,7 @@ export function SurveyAnswerCard({ pending, onDone, onLater, framed = true }: { 
         <div className="pointer-events-none absolute -bottom-20 right-24 h-40 w-40 rounded-full bg-red/30 blur-2xl" />
         <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/60">
           Enquête RH · {RECURRENCE_LABELS[survey.recurrence].toLowerCase()} · {pending.periodLabel}
+          {survey.anonymous && " · anonyme"}
         </p>
         <h2 className="mt-1.5 text-[22px] font-extrabold leading-tight">{survey.title}</h2>
         {survey.description && <p className="mt-1 text-[13px] text-white/75">{survey.description}</p>}
@@ -109,7 +110,15 @@ export function SurveyAnswerCard({ pending, onDone, onLater, framed = true }: { 
 
       <div className="flex flex-wrap items-center gap-3 border-t border-line bg-panel/60 px-6 py-4">
         <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-ink-4">
-          <Lock size={12} className="shrink-0" /> Réponse non anonyme : visible par vous, votre hiérarchie et les RH.
+          {survey.anonymous ? (
+            <>
+              <span className="text-[13px]">🕶️</span> <b className="text-ink-2">Anonyme</b> : votre nom n&rsquo;est pas enregistré avec la réponse, pas même pour les RH.
+            </>
+          ) : (
+            <>
+              <Lock size={12} className="shrink-0" /> Réponse nominative : visible par vous, votre hiérarchie et les RH.
+            </>
+          )}
         </p>
         {error && <p className="w-full text-xs font-semibold text-bad">{error}</p>}
         {onLater && (

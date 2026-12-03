@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, Minus, Table2 } from "lucide-react";
 import type { StatPerson, SurveyStatsData } from "@/app/actions/hr-surveys";
 import {
+  ANON_MIN,
   LEVELS,
   avg,
   bucketLabel,
@@ -12,6 +13,8 @@ import {
   distribution,
   isRated,
   levelOf,
+  mondayOf,
+  monthOf,
   parisDay,
   satisfactionIndex,
   shiftDays,
@@ -26,7 +29,8 @@ import { LevelStyle, ScoreBadge, lv } from "@/components/board/hr/surveyUi";
 // direction, équipe d'un N+1). Une seule échelle par graphique ; les 5 niveaux en palette divergente
 // (gris au milieu) toujours doublée d'un emoji et d'un libellé ; survol = info-bulle ; vue tableau.
 
-type Row = SurveyResponse & { day: string; person: StatPerson | undefined };
+/** dir / mgr : direction et N+1 direct (fiche de la personne, ou instantané d'une réponse anonyme). */
+type Row = SurveyResponse & { day: string; person: StatPerson | undefined; dir: string; mgr: string | null };
 type Range = 7 | 30 | 90 | 365 | 0;
 const RANGES: { id: Range; label: string }[] = [
   { id: 7, label: "7 j" },
@@ -155,7 +159,7 @@ function Kpi({ label, value, unit, delta, deltaUnit = "", hint, emoji }: { label
 
 /* ---------- Évolution de la note ---------- */
 
-type Point = { b: string; avg: number | null; n: number; dist: number[] };
+type Point = { b: string; avg: number | null; n: number; dist: number[]; masked?: boolean };
 
 function ScoreTrend({ points, g }: { points: Point[]; g: Granularity }) {
   const [ref, w] = useWidth<HTMLDivElement>();
@@ -245,7 +249,9 @@ function ScoreTrend({ points, g }: { points: Point[]; g: Granularity }) {
           {hp && hover !== null && (
             <Tip x={x(hover)} y={12} w={w}>
               <p className="font-bold capitalize text-ink">{bucketLabel(hp.b, g, true)}</p>
-              {hp.avg === null ? (
+              {hp.masked ? (
+                <p className="mt-1 text-ink-4">🕶️ {hp.n} réponse{hp.n > 1 ? "s" : ""} : moins de {ANON_MIN}, masqué pour préserver l&rsquo;anonymat</p>
+              ) : hp.avg === null ? (
                 <p className="mt-1 text-ink-4">Aucune réponse</p>
               ) : (
                 <>
@@ -346,7 +352,7 @@ function DivergingBars({ points, g }: { points: Point[]; g: Granularity }) {
       {hp && hover !== null && (
         <Tip x={padL + slot * hover + slot / 2} y={10} w={w}>
           <p className="font-bold capitalize text-ink">{bucketLabel(hp.b, g, true)}</p>
-          {hp.n ? <DistLine dist={hp.dist} /> : <p className="mt-1 text-ink-4">Aucune réponse</p>}
+          {hp.masked ? <p className="mt-1 text-ink-4">🕶️ Moins de {ANON_MIN} réponses : masqué</p> : hp.n ? <DistLine dist={hp.dist} /> : <p className="mt-1 text-ink-4">Aucune réponse</p>}
         </Tip>
       )}
     </div>
@@ -485,22 +491,30 @@ export function SurveyStats({ data }: { data: SurveyStatsData }) {
 
   const people = useMemo(() => new Map(data.people.map((p) => [p.id, p])), [data.people]);
   const survey = data.surveys.find((s) => s.id === surveyId) ?? null;
+  // Enquête anonyme : aucun suivi individuel, tout groupe de moins de ANON_MIN réponses est masqué.
+  // « Toutes les enquêtes » ne mélange que les enquêtes nominatives (sinon les seuils ne tiendraient pas).
+  const mask = !!survey?.anonymous;
+  const anonIds = useMemo(() => new Set(data.surveys.filter((s) => s.anonymous).map((s) => s.id)), [data.surveys]);
   const directions = useMemo(() => [...new Set(data.people.map((p) => p.direction).filter(Boolean))].sort(), [data.people]);
   const teams = useMemo(() => {
-    const m = new Map<string, string>();
+    const m = new Map<string, string>(Object.entries(data.teamNames));
     for (const p of data.people) if (p.managerId) m.set(p.managerId, p.managerName);
     return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], "fr"));
-  }, [data.people]);
+  }, [data.people, data.teamNames]);
+  const teamName = (id: string | null) => (id ? (data.teamNames[id] ?? teams.find(([t]) => t === id)?.[1] ?? "—") : "");
 
   // Réponses de l'enquête choisie et du périmètre (direction / équipe), toutes dates.
   const base: Row[] = useMemo(
     () =>
       data.responses
-        .filter((r) => surveyId === "all" || r.surveyId === surveyId)
-        .map((r) => ({ ...r, day: dayOfCreated(r.createdAt), person: people.get(r.userId) }))
-        .filter((r) => !!r.person && (!direction || r.person.direction === direction) && (!team || r.person.managerId === team))
+        .filter((r) => (surveyId === "all" ? !anonIds.has(r.surveyId) : r.surveyId === surveyId))
+        .map((r) => {
+          const person = r.userId ? people.get(r.userId) : undefined;
+          return { ...r, day: dayOfCreated(r.createdAt), person, dir: (person ? person.direction : r.direction) || "", mgr: person ? person.managerId : r.teamId };
+        })
+        .filter((r) => (r.userId === null || !!r.person) && (!direction || r.dir === direction) && (!team || r.mgr === team))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-    [data.responses, surveyId, people, direction, team],
+    [data.responses, surveyId, anonIds, people, direction, team],
   );
 
   const first = base[0]?.day ?? today;
@@ -510,17 +524,25 @@ export function SurveyStats({ data }: { data: SurveyStatsData }) {
   const rows = useMemo(() => base.filter((r) => r.day >= from && r.day <= today), [base, from, today]);
   const prev = base.filter((r) => r.day >= prevFrom && r.day < from);
 
+  const enough = (n: number) => !mask || n >= ANON_MIN;
   const scores = scored(rows);
   const prevScores = scored(prev);
-  const mean = avg(scores);
-  const prevMean = avg(prevScores);
-  const index = satisfactionIndex(scores);
-  const prevIndex = satisfactionIndex(prevScores);
+  const hidden = !enough(scores.length);
+  const mean = hidden ? null : avg(scores);
+  const prevMean = enough(prevScores.length) ? avg(prevScores) : null;
+  const index = hidden ? null : satisfactionIndex(scores);
+  const prevIndex = enough(prevScores.length) ? satisfactionIndex(prevScores) : null;
 
-  const audienceAll = !survey ? data.surveys.some((s) => s.audience === "all") : survey.audience === "all";
+  const audienceAll = !survey ? data.surveys.some((s) => !s.anonymous && s.audience === "all") : survey.audience === "all";
   const audience = data.people.filter((p) => (!direction || p.direction === direction) && (!team || p.managerId === team) && (audienceAll || p.employee));
   const audienceIds = new Set(audience.map((p) => p.id));
-  const respondents = new Set(rows.map((r) => r.userId).filter((id) => audienceIds.has(id)));
+  // Participation : pour une enquête anonyme, la table à part (qui a répondu, jamais quoi).
+  const firstPeriod = survey ? (survey.recurrence === "weekly" ? mondayOf(from) : survey.recurrence === "monthly" ? monthOf(from) : survey.recurrence === "once" ? "0000-01-01" : from) : from;
+  const respondents = new Set(
+    mask
+      ? data.participation.filter((p) => p.surveyId === surveyId && p.period >= firstPeriod && p.period <= today).map((p) => p.userId).filter((id) => audienceIds.has(id))
+      : rows.map((r) => r.userId).filter((id): id is string => !!id && audienceIds.has(id)),
+  );
   const participation = audience.length ? respondents.size / audience.length : 0;
 
   // Granularité « jour » regroupée par semaine au-delà de 4 mois.
@@ -534,30 +556,30 @@ export function SurveyStats({ data }: { data: SurveyStatsData }) {
     }
     return buckets(from, today, grain).map((b) => {
       const s = map.get(b) ?? [];
+      if (mask && s.length > 0 && s.length < ANON_MIN) return { b, avg: null, n: s.length, dist: [0, 0, 0, 0, 0], masked: true };
       return { b, avg: avg(s), n: s.length, dist: distribution(s) };
     });
-  }, [rows, from, today, grain]);
+  }, [rows, from, today, grain, mask]);
 
   const byDay = useMemo(() => {
     const m = new Map<string, number[]>();
     for (const r of base) if (r.score !== null) m.set(r.day, [...(m.get(r.day) ?? []), r.score]);
+    if (mask) for (const [d, s] of m) if (s.length < ANON_MIN) m.delete(d);
     return m;
-  }, [base]);
+  }, [base, mask]);
 
-  const weekdays = WEEKDAYS.map((label, i) => barRow(label, label, scored(rows.filter((r) => (new Date(`${r.day}T12:00:00Z`).getUTCDay() + 6) % 7 === i)))).filter((r) => r.n > 0);
-  const byDirection = [...new Set(rows.map((r) => r.person?.direction || "Sans direction"))]
-    .map((d) => barRow(d, d, scored(rows.filter((r) => (r.person?.direction || "Sans direction") === d))))
-    .sort((a, b) => (b.avg ?? 0) - (a.avg ?? 0));
-  const byTeam = [...new Set(rows.map((r) => r.person?.managerId ?? ""))]
-    .map((m) => {
-      const list = rows.filter((r) => (r.person?.managerId ?? "") === m);
-      return barRow(m || "none", m ? `Équipe de ${list[0]?.person?.managerName || "—"}` : "Sans N+1", scored(list));
-    })
-    .sort((a, b) => (b.avg ?? 0) - (a.avg ?? 0));
+  const guard = (rs: BarRow[]) => rs.filter((r) => r.n > 0 && enough(r.n));
+  const weekdays = guard(WEEKDAYS.map((label, i) => barRow(label, label, scored(rows.filter((r) => (new Date(`${r.day}T12:00:00Z`).getUTCDay() + 6) % 7 === i)))));
+  const byDirection = guard(
+    [...new Set(rows.map((r) => r.dir || "Sans direction"))].map((d) => barRow(d, d, scored(rows.filter((r) => (r.dir || "Sans direction") === d)))),
+  ).sort((a, b) => (b.avg ?? 0) - (a.avg ?? 0));
+  const byTeam = guard(
+    [...new Set(rows.map((r) => r.mgr ?? ""))].map((m) => barRow(m || "none", m ? `Équipe de ${teamName(m)}` : "Sans N+1", scored(rows.filter((r) => (r.mgr ?? "") === m)))),
+  ).sort((a, b) => (b.avg ?? 0) - (a.avg ?? 0));
 
-  const shownSurveys = survey ? [survey] : data.surveys;
-  const questionRows = shownSurveys
-    .flatMap((s) =>
+  const shownSurveys = survey ? [survey] : data.surveys.filter((s) => !s.anonymous);
+  const questionRows = guard(
+    shownSurveys.flatMap((s) =>
       s.questions.filter(isRated).map((q) =>
         barRow(
           `${s.id}:${q.id}`,
@@ -568,23 +590,25 @@ export function SurveyStats({ data }: { data: SurveyStatsData }) {
             .filter((n) => n >= 1 && n <= 5),
         ),
       ),
-    )
-    .filter((r) => r.n > 0);
+    ),
+  );
   const choiceQuestions = (survey?.questions ?? []).filter((q) => q.type === "choice");
 
-  const comments = shownSurveys
-    .flatMap((s) =>
-      s.questions
-        .filter((q) => q.type === "text")
-        .flatMap((q) => rows.filter((r) => r.surveyId === s.id && typeof r.answers[q.id] === "string" && String(r.answers[q.id]).trim()).map((r) => ({ r, q, text: String(r.answers[q.id]) }))),
-    )
-    .sort((a, b) => b.r.createdAt.localeCompare(a.r.createdAt))
-    .slice(0, 30);
+  const comments = hidden
+    ? []
+    : shownSurveys
+        .flatMap((s) =>
+          s.questions
+            .filter((q) => q.type === "text")
+            .flatMap((q) => rows.filter((r) => r.surveyId === s.id && typeof r.answers[q.id] === "string" && String(r.answers[q.id]).trim()).map((r) => ({ r, q, text: String(r.answers[q.id]) }))),
+        )
+        .sort((a, b) => b.r.createdAt.localeCompare(a.r.createdAt))
+        .slice(0, 30);
 
-  // Vigilance : moyenne des 3 dernières réponses ≤ 2 (toutes dates, enquête et périmètre choisis).
+  // Vigilance : moyenne des 3 dernières réponses ≤ 2 (enquêtes nominatives seulement).
   const alerts = useMemo(() => {
     const byPerson = new Map<string, Row[]>();
-    for (const r of base) if (r.score !== null) byPerson.set(r.userId, [...(byPerson.get(r.userId) ?? []), r]);
+    for (const r of base) if (r.score !== null && r.userId) byPerson.set(r.userId, [...(byPerson.get(r.userId) ?? []), r]);
     return [...byPerson.entries()]
       .map(([id, list]) => {
         const last = list.slice(-3).map((r) => r.score!);
@@ -596,7 +620,7 @@ export function SurveyStats({ data }: { data: SurveyStatsData }) {
 
   const perPerson = useMemo(() => {
     const m = new Map<string, Row[]>();
-    for (const r of rows) m.set(r.userId, [...(m.get(r.userId) ?? []), r]);
+    for (const r of rows) if (r.userId) m.set(r.userId, [...(m.get(r.userId) ?? []), r]);
     return [...m.entries()]
       .map(([id, list]) => ({ id, person: people.get(id), list, n: list.length, mean: avg(scored(list)), last: list[list.length - 1] }))
       .sort((a, b) => (a.mean ?? 9) - (b.mean ?? 9));
@@ -647,13 +671,24 @@ export function SurveyStats({ data }: { data: SurveyStatsData }) {
         <Kpi label="Note moyenne" emoji={mean !== null ? levelOf(mean).emoji : undefined} value={fmt(mean)} unit="/ 5" delta={mean !== null && prevMean !== null ? mean - prevMean : null} hint="vs période précédente" />
         <Kpi label="Indice de satisfaction" value={index === null ? "—" : `${index > 0 ? "+" : ""}${index}`} delta={index !== null && prevIndex !== null ? index - prevIndex : null} deltaUnit=" pts" hint="% de 4-5 moins % de 1-2" />
         <Kpi label="Participation" value={pct(participation)} hint={`${respondents.size} / ${audience.length} personnes · ${rows.length} réponses`} />
-        <Kpi label="Vigilance" emoji={alerts.length ? "⚠️" : "✅"} value={String(alerts.length)} unit={alerts.length > 1 ? "personnes" : "personne"} hint="3 dernières notes ≤ 2 en moyenne" />
+        {mask ? (
+          <Kpi label="Vigilance" emoji="🕶️" value="—" hint="pas de suivi individuel : enquête anonyme" />
+        ) : (
+          <Kpi label="Vigilance" emoji={alerts.length ? "⚠️" : "✅"} value={String(alerts.length)} unit={alerts.length > 1 ? "personnes" : "personne"} hint="3 dernières notes ≤ 2 en moyenne" />
+        )}
       </div>
 
-      {scores.length === 0 ? (
+      {mask && (
+        <p className="flex items-center gap-2 rounded-card border border-line bg-sel-bg px-4 py-2.5 text-[12px] text-ink-2">
+          <span className="text-[16px]">🕶️</span> Enquête anonyme : aucune réponse n&rsquo;est liée à une personne. Tout groupe de moins de {ANON_MIN} réponses (jour, direction, équipe…) est masqué.
+        </p>
+      )}
+      {!survey && anonIds.size > 0 && <p className="text-[11px] text-ink-4">🕶️ Les enquêtes anonymes ne sont pas mêlées à cette vue : choisissez-les une par une.</p>}
+
+      {scores.length === 0 || hidden ? (
         <div className="flex flex-col items-center gap-2 rounded-card border border-dashed border-line-strong bg-card px-6 py-16 text-center">
           <span className="text-[40px]">📭</span>
-          <p className="text-sm font-bold text-ink-2">Aucune réponse notée sur cette période.</p>
+          <p className="text-sm font-bold text-ink-2">{hidden && scores.length ? `Seulement ${scores.length} réponse${scores.length > 1 ? "s" : ""} : il en faut ${ANON_MIN} pour afficher une enquête anonyme.` : "Aucune réponse notée sur cette période."}</p>
           <p className="text-xs text-ink-4">Élargissez la période ou changez d&rsquo;enquête.</p>
         </div>
       ) : (
@@ -732,6 +767,10 @@ export function SurveyStats({ data }: { data: SurveyStatsData }) {
               <Card title="Par direction" sub="Direction renseignée dans la fiche RH">
                 <AvgBars rows={byDirection} />
               </Card>
+            ) : mask ? (
+              <Card title="Par équipe (N+1)" sub="Réponses anonymes regroupées par responsable direct">
+                <AvgBars rows={byTeam} empty={`Moins de ${ANON_MIN} réponses par équipe.`} />
+              </Card>
             ) : (
               <Card title="Par personne" sub="Note moyenne sur la période">
                 <AvgBars rows={perPerson.map((p) => barRow(p.id, p.person?.name ?? "—", scored(p.list), <PersonAvatar id={p.id} name={p.person?.name ?? "?"} url={p.person?.avatarUrl} size={18} />))} />
@@ -745,6 +784,7 @@ export function SurveyStats({ data }: { data: SurveyStatsData }) {
             {choiceQuestions.map((q) => {
               const counts = (q.options ?? []).map((o) => ({ o, n: rows.filter((r) => r.answers[q.id] === o).length }));
               const total = counts.reduce((a, b) => a + b.n, 0);
+              if (!enough(total)) return null;
               return (
                 <Card key={q.id} title={q.label} sub={`${total} réponse${total > 1 ? "s" : ""}`}>
                   <div className="space-y-2.5">
@@ -775,11 +815,11 @@ export function SurveyStats({ data }: { data: SurveyStatsData }) {
                 <ul className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
                   {comments.map(({ r, q, text }) => (
                     <li key={`${r.id}:${q.id}`} className="flex gap-3">
-                      <PersonAvatar id={r.userId} name={r.person?.name ?? "?"} url={r.person?.avatarUrl} size={30} />
+                      {r.userId ? <PersonAvatar id={r.userId} name={r.person?.name ?? "?"} url={r.person?.avatarUrl} size={30} /> : <span className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-chip-bg text-[15px]">🕶️</span>}
                       <div className="min-w-0 flex-1 rounded-card rounded-tl-[4px] bg-panel px-3 py-2">
                         <div className="flex items-center gap-2 text-[11px]">
-                          <b className="truncate text-ink">{r.person?.name ?? "—"}</b>
-                          <span className="text-ink-4">{new Date(r.createdAt).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}</span>
+                          <b className="truncate text-ink">{r.userId ? (r.person?.name ?? "—") : "Anonyme"}</b>
+                          <span className="text-ink-4">{new Date(r.createdAt).toLocaleDateString("fr-FR", r.userId ? { day: "numeric", month: "short" } : { month: "long" })}</span>
                           <span className="ml-auto">
                             <ScoreBadge score={r.score} size="sm" />
                           </span>
@@ -792,7 +832,7 @@ export function SurveyStats({ data }: { data: SurveyStatsData }) {
               )}
             </Card>
 
-            <Card title="Points de vigilance" sub="Personnes dont les dernières notes sont basses : à rencontrer" right={alerts.length ? <AlertTriangle size={16} className="text-warn" /> : undefined}>
+            {!mask && <Card title="Points de vigilance" sub="Personnes dont les dernières notes sont basses : à rencontrer" right={alerts.length ? <AlertTriangle size={16} className="text-warn" /> : undefined}>
               {alerts.length === 0 ? (
                 <div className="flex flex-col items-center gap-1 py-8 text-center">
                   <span className="text-[32px]">🌤️</span>
@@ -815,10 +855,10 @@ export function SurveyStats({ data }: { data: SurveyStatsData }) {
                   ))}
                 </ul>
               )}
-            </Card>
+            </Card>}
           </div>
 
-          {data.scope === "all" && (
+          {data.scope === "all" && !mask && (
             <Card title="Toutes les personnes" sub="Sur la période, des notes les plus basses aux plus hautes">
               <div className="max-h-[420px] overflow-auto">
                 <table className="w-full text-[12px]">

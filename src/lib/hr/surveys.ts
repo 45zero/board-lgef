@@ -18,6 +18,8 @@ export type Survey = {
   startsOn: string;
   endsOn: string | null;
   active: boolean;
+  /** Anonyme : la réponse n'est jamais liée à son auteur (seulement direction et N+1 direct, pour les groupes ≥ ANON_MIN). */
+  anonymous: boolean;
   createdAt: string;
 };
 
@@ -25,7 +27,11 @@ export type SurveyDraft = Omit<Survey, "id" | "createdAt">;
 
 export type Answers = Record<string, string | number>;
 
-export type SurveyResponse = { id: string; surveyId: string; userId: string; period: string; answers: Answers; score: number | null; createdAt: string };
+/** userId null : réponse anonyme (direction et teamId = N+1 direct au moment de répondre). */
+export type SurveyResponse = { id: string; surveyId: string; userId: string | null; direction: string | null; teamId: string | null; period: string; answers: Answers; score: number | null; createdAt: string };
+
+/** En dessous de ce nombre de réponses anonymes, un groupe (jour, direction, équipe…) n'est pas affiché. */
+export const ANON_MIN = 5;
 
 export const QUESTION_TYPES: { type: QuestionType; label: string; emoji: string }[] = [
   { type: "smileys", label: "Smileys", emoji: "😄" },
@@ -91,7 +97,7 @@ export const periodLabel = (s: Pick<Survey, "recurrence">, period: string) => {
 
 const qid = () => Math.random().toString(36).slice(2, 9);
 
-export const TEMPLATES: { key: string; emoji: string; title: string; text: string; build: () => Pick<Survey, "title" | "description" | "audience" | "recurrence" | "questions"> }[] = [
+export const TEMPLATES: { key: string; emoji: string; title: string; text: string; build: () => Pick<Survey, "title" | "description" | "audience" | "recurrence" | "questions" | "anonymous"> }[] = [
   {
     key: "meteo",
     emoji: "🌤️",
@@ -102,6 +108,7 @@ export const TEMPLATES: { key: string; emoji: string; title: string; text: strin
       description: "Comment vous sentez-vous aujourd'hui ? 10 secondes, un smiley.",
       audience: "salaries",
       recurrence: "daily",
+      anonymous: false,
       questions: [
         { id: qid(), type: "smileys", label: "Comment vous sentez-vous aujourd'hui ?", required: true },
         { id: qid(), type: "text", label: "Un mot pour l'expliquer ? (facultatif)" },
@@ -118,6 +125,7 @@ export const TEMPLATES: { key: string; emoji: string; title: string; text: strin
       description: "Votre semaine en 4 questions.",
       audience: "salaries",
       recurrence: "weekly",
+      anonymous: false,
       questions: [
         { id: qid(), type: "smileys", label: "Globalement, votre semaine ?", required: true },
         { id: qid(), type: "stars", label: "Votre charge de travail était-elle gérable ?", required: true },
@@ -136,6 +144,7 @@ export const TEMPLATES: { key: string; emoji: string; title: string; text: strin
       description: "Votre avis compte : il nous aide à améliorer la vie à la Ligue.",
       audience: "salaries",
       recurrence: "once",
+      anonymous: true,
       questions: [
         { id: qid(), type: "stars", label: "Intérêt de vos missions", required: true },
         { id: qid(), type: "stars", label: "Relation avec votre responsable", required: true },

@@ -23,7 +23,9 @@ import {
 //   ou tous les utilisateurs), une fois par période ; revoit ses réponses.
 // - Hiérarchie (N+1, N+2…) : réponses de ses N-1 (dossier du salarié, statistiques « Mon équipe »).
 // - Comptes Accès RH : créent, modifient, ferment les enquêtes ; statistiques de tout l'effectif.
-// Les réponses ne sont pas anonymes : c'est écrit au moment de répondre.
+// Enquête nominative : réponse à son nom (dossier, hiérarchie, RH). Enquête anonyme : réponse sans auteur
+// (direction et N+1 direct seulement), participation à part ; groupes de moins de ANON_MIN réponses
+// masqués dans les statistiques. Le mode est affiché au moment de répondre.
 
 type Service = HrViewer["service"];
 
@@ -37,12 +39,13 @@ type SurveyRow = {
   starts_on: string;
   ends_on: string | null;
   active: boolean;
+  anonymous: boolean;
   created_at: string;
 };
-type ResponseRow = { id: string; survey_id: string; user_id: string; period: string; answers: Answers; score: number | string | null; created_at: string };
+type ResponseRow = { id: string; survey_id: string; user_id: string | null; direction: string | null; team_id: string | null; period: string; answers: Answers; score: number | string | null; created_at: string };
 
-const SURVEY_COLS = "id, title, description, questions, audience, recurrence, starts_on, ends_on, active, created_at";
-const RESPONSE_COLS = "id, survey_id, user_id, period, answers, score, created_at";
+const SURVEY_COLS = "id, title, description, questions, audience, recurrence, starts_on, ends_on, active, anonymous, created_at";
+const RESPONSE_COLS = "id, survey_id, user_id, direction, team_id, period, answers, score, created_at";
 
 const toSurvey = (r: SurveyRow): Survey => ({
   id: r.id,
@@ -54,12 +57,15 @@ const toSurvey = (r: SurveyRow): Survey => ({
   startsOn: r.starts_on,
   endsOn: r.ends_on,
   active: r.active,
+  anonymous: !!r.anonymous,
   createdAt: r.created_at,
 });
 const toResponse = (r: ResponseRow): SurveyResponse => ({
   id: r.id,
   surveyId: r.survey_id,
   userId: r.user_id,
+  direction: r.direction,
+  teamId: r.team_id,
   period: r.period,
   answers: r.answers ?? {},
   score: r.score === null ? null : Number(r.score),
@@ -90,7 +96,8 @@ function requireRh(v: HrViewer) {
 
 export type PendingSurvey = { survey: Survey; period: string; periodLabel: string };
 export type MyAnswer = SurveyResponse & { surveyTitle: string; questions: Question[]; periodLabel: string };
-export type SurveyInbox = { pending: PendingSurvey[]; history: MyAnswer[]; isRh: boolean; hasReports: boolean };
+export type AnonymousDone = { surveyId: string; period: string; surveyTitle: string; periodLabel: string };
+export type SurveyInbox = { pending: PendingSurvey[]; history: MyAnswer[]; anonymousDone: AnonymousDone[]; isRh: boolean; hasReports: boolean };
 
 async function pendingFor(v: HrViewer, surveys?: Survey[]): Promise<PendingSurvey[]> {
   const today = parisDay();
@@ -99,15 +106,13 @@ async function pendingFor(v: HrViewer, surveys?: Survey[]): Promise<PendingSurve
   const salaried = open.some((s) => s.audience === "salaries") ? await salariedIds(v.service) : new Set<string>();
   const mine = open.filter((s) => s.audience === "all" || salaried.has(v.userId));
   if (!mine.length) return [];
-  const { data } = await hrDb(v.service)
-    .from("hr_survey_responses")
-    .select("survey_id, period")
-    .eq("user_id", v.userId)
-    .in(
-      "survey_id",
-      mine.map((s) => s.id),
-    );
-  const done = new Set(((data ?? []) as { survey_id: string; period: string }[]).map((r) => `${r.survey_id}|${r.period}`));
+  const ids = mine.map((s) => s.id);
+  // Déjà répondu : réponse à mon nom (enquête nominative) ou participation (enquête anonyme).
+  const [{ data }, { data: part }] = await Promise.all([
+    hrDb(v.service).from("hr_survey_responses").select("survey_id, period").eq("user_id", v.userId).in("survey_id", ids),
+    hrDb(v.service).from("hr_survey_participation").select("survey_id, period").eq("user_id", v.userId).in("survey_id", ids),
+  ]);
+  const done = new Set([...((data ?? []) as { survey_id: string; period: string }[]), ...((part ?? []) as { survey_id: string; period: string }[])].map((r) => `${r.survey_id}|${r.period}`));
   return mine
     .map((survey) => ({ survey, period: currentPeriod(survey, today) }))
     .filter((p) => !done.has(`${p.survey.id}|${p.period}`))
@@ -122,9 +127,10 @@ export const getSurveyInbox = async () =>
   toResult(async (): Promise<SurveyInbox> => {
     const v = await hrViewer();
     const surveys = await allSurveys(v.service);
-    const [pending, { data }] = await Promise.all([
+    const [pending, { data }, { data: part }] = await Promise.all([
       pendingFor(v, surveys),
       hrDb(v.service).from("hr_survey_responses").select(RESPONSE_COLS).eq("user_id", v.userId).order("period", { ascending: false }).limit(200),
+      hrDb(v.service).from("hr_survey_participation").select("survey_id, period").eq("user_id", v.userId).order("period", { ascending: false }).limit(200),
     ]);
     const byId = new Map(surveys.map((s) => [s.id, s]));
     const history = ((data ?? []) as ResponseRow[])
@@ -134,7 +140,11 @@ export const getSurveyInbox = async () =>
         const s = byId.get(r.surveyId)!;
         return { ...r, surveyTitle: s.title, questions: s.questions, periodLabel: periodLabel(s, r.period) };
       });
-    return { pending, history, isRh: v.isRh, hasReports: v.reportIds.length > 0 };
+    // Enquêtes anonymes : seulement « vous avez répondu », la réponse n'est pas à mon nom.
+    const anonymousDone = ((part ?? []) as { survey_id: string; period: string }[])
+      .filter((p) => byId.has(p.survey_id))
+      .map((p) => ({ surveyId: p.survey_id, period: p.period, surveyTitle: byId.get(p.survey_id)!.title, periodLabel: periodLabel(byId.get(p.survey_id)!, p.period) }));
+    return { pending, history, anonymousDone, isRh: v.isRh, hasReports: v.reportIds.length > 0 };
   });
 
 export const submitSurveyResponse = async (surveyId: string, answers: Answers) =>
@@ -155,8 +165,31 @@ export const submitSurveyResponse = async (surveyId: string, answers: Answers) =
       if (q.required && clean[q.id] === undefined) throw new Error(`Réponse manquante : « ${q.label} ».`);
     }
     const score = scoreOf(pending.survey.questions, clean);
-    const { error } = await hrDb(v.service).from("hr_survey_responses").insert({ survey_id: surveyId, user_id: v.userId, period: pending.period, answers: clean, score });
-    if (error) throw new Error(error.code === "23505" ? "Vous avez déjà répondu pour cette période." : error.message);
+    const db = hrDb(v.service);
+    if (!pending.survey.anonymous) {
+      const { error } = await db.from("hr_survey_responses").insert({ survey_id: surveyId, user_id: v.userId, period: pending.period, answers: clean, score });
+      if (error) throw new Error(error.code === "23505" ? "Vous avez déjà répondu pour cette période." : error.message);
+      return { score };
+    }
+    // Anonyme : la participation (qui a répondu) et la réponse (quoi) sont enregistrées séparément, sans
+    // lien. Seuls la direction et le N+1 direct du moment accompagnent la réponse ; heure fixée à midi.
+    const { error: pe } = await db.from("hr_survey_participation").insert({ survey_id: surveyId, user_id: v.userId, period: pending.period });
+    if (pe) throw new Error(pe.code === "23505" ? "Vous avez déjà répondu pour cette période." : pe.message);
+    const [{ data: hr }, managers] = await Promise.all([db.from("hr_profiles").select("direction").eq("user_id", v.userId).maybeSingle(), managerMap(v.service, [v.userId])]);
+    const { error } = await db.from("hr_survey_responses").insert({
+      survey_id: surveyId,
+      user_id: null,
+      direction: (hr as { direction: string | null } | null)?.direction || null,
+      team_id: managers.get(v.userId) ?? null,
+      period: pending.period,
+      answers: clean,
+      score,
+      created_at: `${parisDay()}T11:00:00Z`,
+    });
+    if (error) {
+      await db.from("hr_survey_participation").delete().eq("survey_id", surveyId).eq("user_id", v.userId).eq("period", pending.period);
+      throw new Error(error.message);
+    }
     return { score };
   });
 
@@ -204,6 +237,7 @@ function cleanDraft(d: SurveyDraft) {
     starts_on: d.startsOn,
     ends_on: d.endsOn || null,
     active: !!d.active,
+    anonymous: !!d.anonymous,
   };
 }
 
@@ -216,11 +250,15 @@ export const saveSurvey = async (id: string | null, draft: SurveyDraft) =>
     const db = hrDb(v.service);
     if (id) {
       if (!isUuid(id)) throw new Error("Enquête inconnue.");
-      const { data: before } = await db.from("hr_surveys").select("questions").eq("id", id).maybeSingle();
+      const { data: before } = await db.from("hr_surveys").select("questions, anonymous").eq("id", id).maybeSingle();
       if (!before) throw new Error("Enquête introuvable.");
       // Questions déjà répondues : identifiant gardé, type figé (sinon les statistiques mélangeraient).
       const old = new Map(((before as { questions: Question[] }).questions ?? []).map((q) => [q.id, q]));
       const { count } = await db.from("hr_survey_responses").select("id", { count: "exact", head: true }).eq("survey_id", id);
+      // Anonymat figé dès la première réponse : promis au moment de répondre, il ne peut plus changer.
+      if ((count ?? 0) > 0 && !!(before as { anonymous: boolean }).anonymous !== row.anonymous) {
+        throw new Error(row.anonymous ? "Des réponses nominatives existent déjà : créez une nouvelle enquête anonyme." : "Des réponses ont été données sous anonymat : l'enquête ne peut plus devenir nominative.");
+      }
       if ((count ?? 0) > 0 && row.questions.some((q) => old.has(q.id) && old.get(q.id)!.type !== q.type)) {
         throw new Error("Des réponses existent déjà : supprimez la question et créez-en une nouvelle plutôt que d'en changer le type.");
       }
@@ -277,7 +315,8 @@ export const deleteSurvey = async (id: string) =>
 /* ---------- Statistiques ---------- */
 
 export type StatPerson = { id: string; name: string; avatarUrl: string | null; direction: string; managerId: string | null; managerName: string; employee: boolean };
-export type SurveyStatsData = { scope: "all" | "team"; surveys: Survey[]; responses: SurveyResponse[]; people: StatPerson[] };
+/** participation : qui a répondu aux enquêtes anonymes (jamais quoi), pour le taux de participation. teamNames : N+1 cités par les réponses anonymes. */
+export type SurveyStatsData = { scope: "all" | "team"; surveys: Survey[]; responses: SurveyResponse[]; people: StatPerson[]; participation: { surveyId: string; userId: string; period: string }[]; teamNames: Record<string, string> };
 
 /** Réponses brutes pour le tableau de bord : tout l'effectif (Accès RH) ou mes N-1 (hiérarchie). */
 export const getSurveyStats = async (scope: "all" | "team") =>
@@ -295,8 +334,11 @@ export const getSurveyStats = async (scope: "all" | "team") =>
     }
 
     let q = db.from("hr_survey_responses").select(RESPONSE_COLS).order("period", { ascending: true }).limit(20000);
-    if (scope === "team") q = q.in("user_id", ids);
-    const [surveys, salaried, { data: rows, error }] = await Promise.all([allSurveys(v.service), salariedIds(v.service), q]);
+    // Équipe : réponses nominatives de mes N-1, et réponses anonymes dont le N+1 direct est moi ou l'un d'eux.
+    if (scope === "team") q = q.or(`user_id.in.(${ids.join(",")}),and(user_id.is.null,team_id.in.(${[v.userId, ...ids].join(",")}))`);
+    let pq = db.from("hr_survey_participation").select("survey_id, user_id, period").limit(20000);
+    if (scope === "team") pq = pq.in("user_id", ids);
+    const [surveys, salaried, { data: rows, error }, { data: part }] = await Promise.all([allSurveys(v.service), salariedIds(v.service), q, pq]);
     if (error) throw new Error(error.message);
     const responses = ((rows ?? []) as ResponseRow[]).map(toResponse);
 
@@ -305,7 +347,7 @@ export const getSurveyStats = async (scope: "all" | "team") =>
       db.from("hr_profiles").select("user_id, direction").in("user_id", ids),
       managerMap(v.service, ids),
     ]);
-    const mgrIds = [...new Set([...managers.values()].filter((x): x is string => !!x))];
+    const mgrIds = [...new Set([...managers.values(), ...responses.map((r) => r.teamId)].filter((x): x is string => !!x))];
     const { data: mgrProfiles } = mgrIds.length ? await v.service.from("profiles").select("id, first_name, last_name, email").in("id", mgrIds) : { data: [] };
     const mgrName = new Map((mgrProfiles ?? []).map((p) => [p.id, nameOf(p)]));
     const dir = new Map(((hr ?? []) as { user_id: string; direction: string | null }[]).map((r) => [r.user_id, r.direction ?? ""]));
@@ -314,7 +356,8 @@ export const getSurveyStats = async (scope: "all" | "team") =>
       const m = managers.get(p.id) ?? null;
       return { id: p.id, name: nameOf(p), avatarUrl: p.avatar_url, direction: dir.get(p.id) || "", managerId: m, managerName: m ? (mgrName.get(m) ?? "—") : "", employee: salaried.has(p.id) };
     });
-    return { scope, surveys, responses, people };
+    const participation = ((part ?? []) as { survey_id: string; user_id: string; period: string }[]).map((p) => ({ surveyId: p.survey_id, userId: p.user_id, period: p.period }));
+    return { scope, surveys, responses, people, participation, teamNames: Object.fromEntries(mgrName) };
   });
 
 /* ---------- Dossier du salarié ---------- */

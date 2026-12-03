@@ -114,7 +114,7 @@ function AnswerView({ inbox, onAnswered }: { inbox: SurveyInbox; onAnswered: () 
 
       <div className="space-y-2">
         <p className={kicker}>Mes réponses</p>
-        {inbox.history.length === 0 ? (
+        {inbox.history.length === 0 && inbox.anonymousDone.length === 0 ? (
           <p className="py-6 text-center text-xs text-ink-4">Pas encore de réponse.</p>
         ) : (
           inbox.history.map((h) => (
@@ -135,7 +135,17 @@ function AnswerView({ inbox, onAnswered }: { inbox: SurveyInbox; onAnswered: () 
             </div>
           ))
         )}
-        <p className="pt-2 text-center text-[11px] text-ink-4">🔒 Vos réponses sont rangées dans votre dossier, visibles par vous, votre hiérarchie et les RH.</p>
+        {inbox.anonymousDone.map((a) => (
+          <div key={`${a.surveyId}|${a.period}`} className="flex items-center gap-3 rounded-card border border-dashed border-line-strong bg-card px-4 py-3">
+            <span className="text-[16px]">🕶️</span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-bold text-ink">{a.surveyTitle}</p>
+              <p className="truncate text-[11px] text-ink-4 first-letter:uppercase">{a.periodLabel}</p>
+            </div>
+            <span className="text-[11px] text-ink-4">Répondu · anonyme, rien n&rsquo;est gardé à votre nom</span>
+          </div>
+        ))}
+        <p className="pt-2 text-center text-[11px] text-ink-4">🔒 Les réponses aux enquêtes nominatives sont rangées dans votre dossier (vous, votre hiérarchie, les RH). Les enquêtes anonymes ne gardent aucun nom.</p>
       </div>
     </div>
   );
@@ -193,7 +203,7 @@ function statusOf(s: SurveyListItem, today: string) {
 
 function ManageView() {
   const [list, setList] = useState<SurveyListItem[] | null>(null);
-  const [editing, setEditing] = useState<{ id: string | null; draft: SurveyDraft } | null>(null);
+  const [editing, setEditing] = useState<{ id: string | null; draft: SurveyDraft; responses?: number } | null>(null);
   const [picking, setPicking] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [today] = useState(() => parisDay());
@@ -211,7 +221,7 @@ function ManageView() {
     };
   }, [refresh, show]);
 
-  const blank = (): SurveyDraft => ({ title: "", description: "", questions: [newQuestion("smileys")], audience: "salaries", recurrence: "once", startsOn: today, endsOn: null, active: true });
+  const blank = (): SurveyDraft => ({ title: "", description: "", questions: [newQuestion("smileys")], audience: "salaries", recurrence: "once", startsOn: today, endsOn: null, active: true, anonymous: false });
 
   const toggle = async (s: SurveyListItem) => {
     const r = await saveSurvey(s.id, { ...s, active: !s.active });
@@ -258,6 +268,7 @@ function ManageView() {
                       {RECURRENCE_LABELS[s.recurrence]} · {AUDIENCE_LABELS[s.audience].toLowerCase()} · {s.questions.length} question{s.questions.length > 1 ? "s" : ""}
                     </p>
                   </div>
+                  {s.anonymous && <span className="shrink-0 rounded-full bg-sel-bg px-2 py-0.5 text-[10px] font-bold text-navy" title="Réponses sans nom">🕶️ Anonyme</span>}
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${st.cls}`}>{st.label}</span>
                 </div>
                 <div className="flex flex-wrap gap-1">
@@ -274,7 +285,7 @@ function ManageView() {
                   <span>· du {new Date(`${s.startsOn}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}</span>
                   {s.endsOn && <span>au {new Date(`${s.endsOn}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}</span>}
                   <span className="ml-auto flex gap-1">
-                    <IconBtn title="Modifier" onClick={() => setEditing({ id: s.id, draft: { title: s.title, description: s.description, questions: s.questions, audience: s.audience, recurrence: s.recurrence, startsOn: s.startsOn, endsOn: s.endsOn, active: s.active } })}>
+                    <IconBtn title="Modifier" onClick={() => setEditing({ id: s.id, draft: { title: s.title, description: s.description, questions: s.questions, audience: s.audience, recurrence: s.recurrence, startsOn: s.startsOn, endsOn: s.endsOn, active: s.active, anonymous: s.anonymous }, responses: s.responses })}>
                       <Pencil size={13} />
                     </IconBtn>
                     <IconBtn title={s.active ? "Fermer" : "Rouvrir"} onClick={() => void toggle(s)}>
@@ -335,6 +346,7 @@ function ManageView() {
         <SurveyBuilder
           id={editing.id}
           initial={editing.draft}
+          locked={(editing.responses ?? 0) > 0}
           today={today}
           onClose={() => setEditing(null)}
           onSaved={(msg) => {
@@ -361,7 +373,7 @@ function IconBtn({ title, onClick, children }: { title: string; onClick: () => v
 
 const fieldLabel = "mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-ink-4";
 
-function SurveyBuilder({ id, initial, today, onClose, onSaved }: { id: string | null; initial: SurveyDraft; today: string; onClose: () => void; onSaved: (msg: string) => void }) {
+function SurveyBuilder({ id, initial, today, locked, onClose, onSaved }: { id: string | null; initial: SurveyDraft; today: string; locked: boolean; onClose: () => void; onSaved: (msg: string) => void }) {
   const [d, setD] = useState<SurveyDraft>(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -422,6 +434,8 @@ function SurveyBuilder({ id, initial, today, onClose, onSaved }: { id: string | 
               <input type="date" value={d.endsOn ?? ""} min={d.startsOn} onChange={(e) => set("endsOn", e.target.value || null)} className={inputCls} />
             </label>
           </div>
+
+          <AnonymityToggle value={d.anonymous} locked={locked} onChange={(v) => set("anonymous", v)} />
 
           <div className="space-y-3">
             <span className={fieldLabel}>Questions</span>
@@ -512,6 +526,40 @@ function Pills<T extends string>({ items, value, onChange }: { items: [T, string
           {label}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Choix nominative / anonyme, figé dès la première réponse (promesse faite aux répondants). */
+function AnonymityToggle({ value, locked, onChange }: { value: boolean; locked: boolean; onChange: (v: boolean) => void }) {
+  const options = [
+    { v: false, emoji: "👤", title: "Nominative", text: "Chaque réponse est rangée dans le dossier du salarié, visible par lui, sa hiérarchie et les RH. Suivi individuel et points de vigilance." },
+    { v: true, emoji: "🕶️", title: "Anonyme", text: "Aucun nom n'est enregistré, pas même pour les RH. Statistiques seulement, par groupes d'au moins 5 réponses ; rien dans les dossiers." },
+  ];
+  return (
+    <div>
+      <span className={fieldLabel}>Confidentialité{locked ? " · figée, des réponses ont été reçues" : ""}</span>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {options.map((o) => {
+          const on = value === o.v;
+          return (
+            <button
+              key={String(o.v)}
+              type="button"
+              disabled={locked && !on}
+              onClick={() => !locked && onChange(o.v)}
+              aria-pressed={on}
+              className={`flex gap-3 rounded-card border-2 p-3 text-left transition ${on ? "border-navy bg-sel-bg" : "border-line bg-card hover:border-line-strong"} ${locked && !on ? "cursor-not-allowed opacity-40" : ""} ${locked ? "cursor-default" : ""}`}
+            >
+              <span className="text-[24px] leading-none">{o.emoji}</span>
+              <span className="min-w-0">
+                <span className="block text-[13px] font-extrabold text-ink">{o.title}</span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-ink-3">{o.text}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
