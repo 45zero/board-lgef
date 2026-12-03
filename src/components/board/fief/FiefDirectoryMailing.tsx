@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookUser, Eye, History, Mail, Search, Send, X } from "lucide-react";
+import { BookUser, Eye, History, Mail, MessageCircle, Search, Send, X } from "lucide-react";
 import { unwrap } from "@/lib/board/actionResult";
 import { Toggle } from "@/components/board/Toggle";
 import {
@@ -18,41 +18,22 @@ import {
   type FiefMailingRow,
 } from "@/app/actions/fief-mailing";
 import { FIEF_ROLES, type FiefRole } from "@/lib/fief/roles";
+import { FIEF_DISTRICTS, districtLabel } from "@/lib/fief/districts";
+import { FiefBadge, FiefContactDossier, contactName, displayPhone, whatsappUrl } from "./FiefContactDossier";
 
 // FIEF → onglet « Annuaire » : choisir un ou plusieurs annuaires (gérés dans Cartographie → Annuaires),
-// filtrer (femmes, département, déjà membres), cocher ou prendre toute la liste, écrire le message et
-// l'envoyer par e-mail. Ex. : annonce à toutes les femmes du football du Grand Est pour rejoindre FIEF.
+// filtrer (fonction, district, majeures, femmes, déjà membres), cocher ou prendre toute la liste, écrire le
+// message et l'envoyer par e-mail. Ex. : annonce à toutes les femmes du football du Grand Est pour rejoindre
+// FIEF. Clic sur une ligne : la fiche de la personne (photo FIEF, coordonnées, WhatsApp, e-mail individuel).
 
 const PAGE = 200;
 const DRAFT_KEY = "fief-mailing-draft";
-
-const DEPARTMENTS: [string, string][] = [
-  ["08", "Ardennes"],
-  ["10", "Aube"],
-  ["51", "Marne"],
-  ["52", "Haute-Marne"],
-  ["54", "Meurthe-et-Moselle"],
-  ["55", "Meuse"],
-  ["57", "Moselle"],
-  ["67", "Bas-Rhin"],
-  ["68", "Haut-Rhin"],
-  ["88", "Vosges"],
-];
 
 const normalize = (s: string) =>
   s
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase();
-
-const department = (c: FiefContact) => (c.postalCode ?? "").trim().slice(0, 2);
-const fullName = (c: FiefContact) => [c.firstName, c.lastName].filter(Boolean).join(" ");
-
-const STATUS_LABEL: Record<NonNullable<FiefContact["status"]>, string> = {
-  member: "Déjà membre",
-  applied: "Demande en cours",
-  unsubscribed: "Désinscrite",
-};
 
 function emptyDraft(adhesionUrl: string): FiefMailingDraft {
   return {
@@ -79,11 +60,13 @@ export function FiefDirectoryMailing() {
   const [error, setError] = useState<string | null>(null);
 
   const [query, setQuery] = useState("");
-  const [dept, setDept] = useState("");
+  const [district, setDistrict] = useState("");
+  const [adultsOnly, setAdultsOnly] = useState(true);
   const [womenOnly, setWomenOnly] = useState(false);
   const [hideKnown, setHideKnown] = useState(true);
   const [roles, setRoles] = useState<Set<FiefRole>>(new Set());
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [open, setOpen] = useState<{ contact: FiefContact; compose: boolean } | null>(null);
   const [limit, setLimit] = useState(PAGE);
 
   const [draft, setDraft] = useState<FiefMailingDraft | null>(null);
@@ -155,14 +138,20 @@ export function FiefDirectoryMailing() {
   const baseFiltered = useMemo(() => {
     const q = normalize(query.trim());
     return (contacts ?? []).filter((c) => {
-      if (c.status === "unsubscribed") return false;
-      if (hideKnown && (c.status === "member" || c.status === "applied")) return false;
+      if (hideKnown && (c.status === "member" || c.status === "applied" || c.fief)) return false;
+      if (adultsOnly && c.age != null && c.age < 18) return false;
       if (womenOnly && !c.woman) return false;
-      if (dept === "autre" ? DEPARTMENTS.some(([d]) => d === department(c)) : dept && department(c) !== dept) return false;
-      if (q && !normalize([c.firstName, c.lastName, c.email, c.club, c.city, c.postalCode, c.licence].filter(Boolean).join(" ")).includes(q)) return false;
+      if (district === "none" ? c.districts.length > 0 : district && !c.districts.includes(district as never)) return false;
+      if (
+        q &&
+        !normalize(
+          [contactName(c), c.email, c.phone, c.city, c.postalCode, c.clubTown, ...c.clubs, ...c.categories, ...c.districts.map(districtLabel)].filter(Boolean).join(" ")
+        ).includes(q)
+      )
+        return false;
       return true;
     });
-  }, [contacts, query, dept, womenOnly, hideKnown]);
+  }, [contacts, query, district, adultsOnly, womenOnly, hideKnown]);
   const filtered = useMemo(
     () => (roles.size === 0 ? baseFiltered : baseFiltered.filter((c) => c.roles.some((r) => roles.has(r)))),
     [baseFiltered, roles]
@@ -181,13 +170,15 @@ export function FiefDirectoryMailing() {
     const all = contacts ?? [];
     return {
       unsubscribed: all.filter((c) => c.status === "unsubscribed").length,
-      known: all.filter((c) => c.status === "member" || c.status === "applied").length,
+      known: all.filter((c) => c.status === "member" || c.status === "applied" || c.fief).length,
+      minors: all.filter((c) => c.age != null && c.age < 18).length,
     };
   }, [contacts]);
 
   // Destinataires : les fiches cochées (parmi celles affichées par les filtres), sinon toutes celles affichées.
   const pickedVisible = filtered.filter((c) => picked.has(c.id));
-  const recipients = pickedVisible.length > 0 ? pickedVisible : filtered;
+  // Les désinscrites restent visibles (fiche, contact individuel) mais ne reçoivent pas les envois groupés.
+  const recipients = (pickedVisible.length > 0 ? pickedVisible : filtered).filter((c) => c.status !== "unsubscribed");
   const allPicked = filtered.length > 0 && pickedVisible.length === filtered.length;
 
   const toggle = (id: string) =>
@@ -257,8 +248,7 @@ export function FiefDirectoryMailing() {
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-        {/* Gauche — annuaires, filtres, destinataires */}
+      {/* Annuaires, filtres et liste, sur toute la largeur (toutes les colonnes lisibles) */}
         <section className="flex min-h-0 flex-col gap-3 rounded-panel border border-line bg-card p-4">
           <div className="flex items-center gap-2 text-sm font-bold text-ink">
             <BookUser size={15} /> Destinataires
@@ -301,17 +291,27 @@ export function FiefDirectoryMailing() {
                 </button>
               )}
             </div>
-            <select value={dept} onChange={(e) => setDept(e.target.value)} className="rounded-btn border border-line bg-card px-2 py-1.5 text-xs outline-none">
-              <option value="">Tous les départements</option>
-              {DEPARTMENTS.map(([code, name]) => (
-                <option key={code} value={code}>
-                  {code} — {name}
+            <select
+              value={district}
+              onChange={(e) => {
+                setDistrict(e.target.value);
+                setLimit(PAGE);
+              }}
+              className="rounded-btn border border-line bg-card px-2 py-1.5 text-xs outline-none"
+            >
+              <option value="">Tous les districts</option>
+              {FIEF_DISTRICTS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  District {d.label}
                 </option>
               ))}
-              <option value="autre">Hors Grand Est / sans code postal</option>
+              <option value="none">Sans district</option>
             </select>
           </div>
           <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-ink-2">
+            <div className="flex items-center gap-2">
+              <Toggle on={adultsOnly} onClick={() => setAdultsOnly((v) => !v)} /> Majeures uniquement (exclure les moins de 18 ans{counts.minors ? ` : ${counts.minors}` : ""})
+            </div>
             <div className="flex items-center gap-2">
               <Toggle on={womenOnly} onClick={() => setWomenOnly((v) => !v)} /> Femmes uniquement (Madame, Mademoiselle)
             </div>
@@ -353,7 +353,7 @@ export function FiefDirectoryMailing() {
               {pickedVisible.length > 0 && <span className="font-normal text-ink-4"> (cochées) — sinon toute la liste ({filtered.length})</span>}
             </span>
             <span className="text-ink-4">
-              {counts.unsubscribed > 0 && `${counts.unsubscribed} désinscrite${counts.unsubscribed > 1 ? "s" : ""} écartée${counts.unsubscribed > 1 ? "s" : ""}`}
+              {counts.unsubscribed > 0 && `${counts.unsubscribed} désinscrite${counts.unsubscribed > 1 ? "s" : ""} des envois groupés`}
               {pickedVisible.length > 0 && (
                 <button onClick={() => setPicked(new Set())} className="ml-2 font-semibold text-link hover:underline">
                   Tout décocher
@@ -362,14 +362,14 @@ export function FiefDirectoryMailing() {
             </span>
           </div>
 
-          <div className="max-h-[460px] min-h-[200px] overflow-auto rounded-btn border border-line">
+          <div className="max-h-[600px] min-h-[200px] overflow-auto rounded-btn border border-line">
             {listIds.length === 0 ? (
               <p className="p-4 text-center text-xs text-ink-4">Choisissez un ou plusieurs annuaires.</p>
             ) : filtered.length === 0 && !loadingContacts ? (
               <p className="p-4 text-center text-xs text-ink-4">Aucune fiche ne correspond aux filtres.</p>
             ) : (
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 bg-subtle text-[10px] font-mono uppercase tracking-[0.08em] text-ink-4">
+              <table className="w-full min-w-[1000px] text-left text-xs">
+                <thead className="sticky top-0 z-10 bg-subtle text-[10px] font-mono uppercase tracking-[0.08em] text-ink-4">
                   <tr>
                     <th className="w-8 px-2 py-2">
                       <input
@@ -380,31 +380,66 @@ export function FiefDirectoryMailing() {
                       />
                     </th>
                     <th className="px-2 py-2">Nom</th>
-                    <th className="px-2 py-2">Fonction</th>
                     <th className="px-2 py-2">Club</th>
-                    <th className="px-2 py-2">Email</th>
-                    <th className="px-2 py-2">Ville</th>
+                    <th className="px-2 py-2">Catégorie</th>
+                    <th className="px-2 py-2 text-right">Âge</th>
+                    <th className="px-2 py-2">District</th>
+                    <th className="px-2 py-2">E-mail</th>
+                    <th className="px-2 py-2">Téléphone</th>
+                    <th className="px-2 py-2 text-right">Contacter</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {filtered.slice(0, limit).map((c) => (
-                    <tr key={c.id} onClick={() => toggle(c.id)} className={`cursor-pointer hover:bg-hover ${picked.has(c.id) ? "bg-sel-bg" : ""}`}>
-                      <td className="px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
-                        <input type="checkbox" checked={picked.has(c.id)} onChange={() => toggle(c.id)} />
-                      </td>
-                      <td className="max-w-[160px] truncate px-2 py-1.5 font-semibold text-ink">
-                        {fullName(c) || "—"}
-                        {c.status && <span className="ml-1.5 rounded-full bg-subtle px-1.5 py-0.5 text-[9px] font-bold text-ink-3">{STATUS_LABEL[c.status]}</span>}
-                      </td>
-                      <td className="max-w-[150px] truncate px-2 py-1.5 text-ink-3" title={c.licence ?? undefined}>
-                        {c.licence ?? (c.roles.map((r) => FIEF_ROLES.find((x) => x.id === r)?.label).join(" · ") || "—")}
-                        {c.age != null && <span className="text-ink-4"> · {c.age} ans</span>}
-                      </td>
-                      <td className="max-w-[160px] truncate px-2 py-1.5 text-ink-2">{c.club ?? "—"}</td>
-                      <td className="max-w-[200px] truncate px-2 py-1.5 text-ink-2">{c.email}</td>
-                      <td className="max-w-[120px] truncate px-2 py-1.5 text-ink-3">{[c.postalCode, c.city].filter(Boolean).join(" ") || "—"}</td>
-                    </tr>
-                  ))}
+                  {filtered.slice(0, limit).map((c) => {
+                    const wa = c.phone ? whatsappUrl(c.phone) : null;
+                    return (
+                      <tr
+                        key={c.id}
+                        onClick={() => setOpen({ contact: c, compose: false })}
+                        className={`cursor-pointer align-top hover:bg-hover ${picked.has(c.id) ? "bg-sel-bg" : ""} ${c.status === "unsubscribed" ? "opacity-60" : ""}`}
+                      >
+                        <td className="px-2 py-2" onClick={(e) => e.stopPropagation()}>
+                          <input type="checkbox" checked={picked.has(c.id)} onChange={() => toggle(c.id)} title="Choisir pour l'envoi groupé" />
+                        </td>
+                        <td className="px-2 py-2 font-semibold text-ink">
+                          <div className="flex items-start gap-1.5">
+                            <span className="mt-px w-4 shrink-0">
+                              <FiefBadge contact={c} />
+                            </span>
+                            <span>{contactName(c) || "—"}</span>
+                          </div>
+                          {c.status === "unsubscribed" && <div className="ml-[22px] text-[10px] font-normal text-bad">Désinscrite des envois</div>}
+                          {c.sharedWith.length > 0 && (
+                            <div className="ml-[22px] text-[10px] font-normal text-ink-4">
+                              + {c.sharedWith.length} à la même adresse
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-2 py-2 text-ink-2">{c.clubs.length ? c.clubs.map((club) => <div key={club}>{club}</div>) : "—"}</td>
+                        <td className="px-2 py-2 text-ink-2">
+                          {c.categories.length
+                            ? c.categories.map((x) => <div key={x}>{x}</div>)
+                            : c.roles.map((r) => FIEF_ROLES.find((x) => x.id === r)?.label).join(" · ") || "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-ink-2">{c.age ?? "—"}</td>
+                        <td className="px-2 py-2 text-ink-2">{c.districts.length ? c.districts.map((d) => <div key={d}>{districtLabel(d)}</div>) : "—"}</td>
+                        <td className="break-all px-2 py-2 text-ink-2">{c.email}</td>
+                        <td className="whitespace-nowrap px-2 py-2 tabular-nums text-ink-2">{c.phone ? displayPhone(c.phone) : "—"}</td>
+                        <td className="px-2 py-2" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex justify-end gap-1">
+                            {wa && (
+                              <a href={wa} target="_blank" rel="noreferrer" title="WhatsApp" className="rounded-btn p-1.5 text-[#128C7E] hover:bg-hover">
+                                <MessageCircle size={15} />
+                              </a>
+                            )}
+                            <button onClick={() => setOpen({ contact: c, compose: true })} title="Écrire un e-mail" className="rounded-btn p-1.5 text-navy hover:bg-hover">
+                              <Mail size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}
@@ -416,7 +451,8 @@ export function FiefDirectoryMailing() {
           </div>
         </section>
 
-        {/* Droite — message */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:items-start">
+        {/* Message */}
         <section className="flex flex-col gap-3 rounded-panel border border-line bg-card p-4">
           <div className="flex items-center gap-2 text-sm font-bold text-ink">
             <Mail size={15} /> Message
@@ -478,7 +514,52 @@ export function FiefDirectoryMailing() {
           </div>
           {message && <p className={`rounded-btn px-3 py-2 text-xs ${message.ok ? "bg-good-bg text-good" : "bg-bad-bg text-bad"}`}>{message.text}</p>}
         </section>
+
+        <section className="rounded-panel border border-line bg-card p-4">
+          <div className="mb-2 flex items-center gap-2 text-sm font-bold text-ink">
+            <History size={15} /> Envois précédents
+            {!!history?.unsubscribed && (
+              <span className="text-xs font-normal text-ink-4">
+                · {history.unsubscribed} adresse{history.unsubscribed > 1 ? "s" : ""} désinscrite{history.unsubscribed > 1 ? "s" : ""}
+              </span>
+            )}
+          </div>
+          {!history ? (
+            <p className="text-xs text-ink-4">Chargement…</p>
+          ) : history.mailings.length === 0 ? (
+            <p className="text-xs text-ink-4">Aucun envoi pour l&apos;instant.</p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {history.mailings.map((m) => (
+                <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-xs">
+                  <span className="min-w-0 flex-1 truncate font-semibold text-ink">{m.subject}</span>
+                  <span className="text-ink-3">
+                    {m.sentCount}/{m.recipientCount} envoyé{m.sentCount > 1 ? "s" : ""}
+                  </span>
+                  <span className="text-ink-4">
+                    {fmtDate(m.sentAt)}
+                    {m.sentBy ? ` · ${m.sentBy}` : ""}
+                  </span>
+                  <button
+                    onClick={() => {
+                      setDraft({ subject: m.subject, body: m.body, buttonLabel: m.buttonLabel ?? "", buttonUrl: m.buttonUrl ?? "" });
+                      setWithButton(!!m.buttonUrl);
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className="font-semibold text-link hover:underline"
+                  >
+                    Réutiliser
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
+
+      {open && (
+        <FiefContactDossier key={open.contact.id} contact={open.contact} compose={open.compose} senderEmail={defaults.replyTo} onClose={() => setOpen(null)} />
+      )}
 
       {previewHtml && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => setPreviewHtml(null)}>
@@ -494,46 +575,6 @@ export function FiefDirectoryMailing() {
         </div>
       )}
 
-      <section className="rounded-panel border border-line bg-card p-4">
-        <div className="mb-2 flex items-center gap-2 text-sm font-bold text-ink">
-          <History size={15} /> Envois précédents
-          {!!history?.unsubscribed && (
-            <span className="text-xs font-normal text-ink-4">
-              · {history.unsubscribed} adresse{history.unsubscribed > 1 ? "s" : ""} désinscrite{history.unsubscribed > 1 ? "s" : ""}
-            </span>
-          )}
-        </div>
-        {!history ? (
-          <p className="text-xs text-ink-4">Chargement…</p>
-        ) : history.mailings.length === 0 ? (
-          <p className="text-xs text-ink-4">Aucun envoi pour l&apos;instant.</p>
-        ) : (
-          <ul className="divide-y divide-line">
-            {history.mailings.map((m) => (
-              <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-xs">
-                <span className="min-w-0 flex-1 truncate font-semibold text-ink">{m.subject}</span>
-                <span className="text-ink-3">
-                  {m.sentCount}/{m.recipientCount} envoyé{m.sentCount > 1 ? "s" : ""}
-                </span>
-                <span className="text-ink-4">
-                  {fmtDate(m.sentAt)}
-                  {m.sentBy ? ` · ${m.sentBy}` : ""}
-                </span>
-                <button
-                  onClick={() => {
-                    setDraft({ subject: m.subject, body: m.body, buttonLabel: m.buttonLabel ?? "", buttonUrl: m.buttonUrl ?? "" });
-                    setWithButton(!!m.buttonUrl);
-                    window.scrollTo({ top: 0, behavior: "smooth" });
-                  }}
-                  className="font-semibold text-link hover:underline"
-                >
-                  Réutiliser
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
     </div>
   );
 }

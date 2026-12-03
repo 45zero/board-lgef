@@ -8,6 +8,7 @@ import { renderFiefEmail } from "@/lib/fief/email";
 import { unsubscribeUrl } from "@/lib/fief/unsubscribe";
 import { fiefUrl } from "@/lib/fief/shared";
 import { rolesOf, type FiefRole } from "@/lib/fief/roles";
+import { districtsOf, type FiefDistrict } from "@/lib/fief/districts";
 import { isTransactionalEmailConfigured, sendTransactionalBatch } from "@/lib/email/transactional";
 
 // FIEF → onglet « Annuaire » : Claire (équipe FIEF, fief_is_manager) choisit un ou plusieurs annuaires
@@ -83,23 +84,38 @@ export async function listFiefDirectories(): Promise<ActionResult<FiefDirectory[
 export interface FiefContact {
   id: string;
   listId: string;
+  listName: string;
   civility: string | null;
   firstName: string | null;
   lastName: string | null;
   email: string;
-  club: string | null;
+  /** Un club par licence (une personne licenciée dans deux clubs en a deux). */
+  clubs: string[];
+  clubTown: string | null;
+  districts: FiefDistrict[];
   postalCode: string | null;
   city: string | null;
   /** Fonctions (licences, annuaire des présidentes) ; plusieurs licences à la même adresse sont réunies. */
   roles: FiefRole[];
-  /** Licence(s) telles qu'écrites dans l'extraction (« Dirigeante · Senior F »). */
-  licence: string | null;
+  /** Sous-catégorie(s) de licence telles qu'écrites dans l'extraction (« Dirigeante », « Senior F »). */
+  categories: string[];
   /** Civilité Madame / Mademoiselle, ou licence féminine (colonne Sexe). */
   woman: boolean;
   age: number | null;
+  birthDate: string | null;
+  licenceNumber: string | null;
+  phone: string | null;
+  otherPhones: string[];
+  /** Autres licenciées à la même adresse (souvent une mère et sa fille) : la fiche affichée est la plus âgée. */
+  sharedWith: { name: string; age: number | null }[];
+  /** Compte FIEF (membre) : pour la photo et la date d'arrivée. */
+  fief: { userId: string; joinedAt: string | null; status: string | null } | null;
   /** Déjà membre de FIEF, demande en cours, ou désinscrite des envois groupés. */
   status: "member" | "applied" | "unsubscribed" | null;
 }
+
+const parts = (v: string | null | undefined) =>
+  [...new Set((v ?? "").split("·").map((x) => x.trim()).filter(Boolean))];
 
 /** Fiches avec email des annuaires choisis, une par adresse (la première rencontrée), avec leur situation vis-à-vis de FIEF. */
 export async function loadFiefContacts(listIds: string[]): Promise<ActionResult<{ contacts: FiefContact[]; mailingReady: boolean }>> {
@@ -113,61 +129,84 @@ export async function loadFiefContacts(listIds: string[]): Promise<ActionResult<
       fetchAll((from, to) =>
         service
           .from("registration_contact_list_members")
-          .select("id, list_id, civility, first_name, last_name, name, email, email_secondary, club, postal_code, city, extra")
+          .select("id, list_id, civility, first_name, last_name, name, email, email_secondary, club, phone, postal_code, city, extra")
           .in("list_id", listIds)
           .order("last_name", { ascending: true, nullsFirst: false })
           .order("id")
           .range(from, to)
       ),
-      fetchAll((from, to) => service.from("fief_members").select("email").order("user_id").range(from, to)),
+      fetchAll((from, to) => service.from("fief_members").select("email, user_id, joined_at, status").order("user_id").range(from, to)),
       fetchAll((from, to) =>
         service.from("fief_applications").select("email").in("status", ["pending", "awaiting_parent"]).order("id").range(from, to)
       ),
       loadUnsubscribed(),
     ]);
-    const memberSet = new Set(members.map((m) => lower(m.email)));
+    const memberByEmail = new Map(members.map((m) => [lower(m.email), m]));
     const appliedSet = new Set(applications.map((a) => lower(a.email)));
     const unsubSet = unsub.set;
 
-    const byEmail = new Map<string, FiefContact>();
+    const byEmail = new Map<string, number>();
     const contacts: FiefContact[] = [];
     for (const r of rows) {
       // Email principal (perso) ; l'email secondaire (souvent l'adresse officielle du club) seulement à défaut.
       const email = lower(r.email) || lower(r.email_secondary);
       if (!email) continue;
       const extra = (r.extra as Record<string, string> | null) ?? {};
-      const roles = rolesOf(extra["Code catégorie"], listName.get(r.list_id) ?? "");
-      const licence = extra["Sous catégorie"]?.trim() || null;
       const civ = lower(r.civility).replace(/\./g, "");
-      const woman = ["madame", "mademoiselle", "mme", "mlle"].includes(civ) || lower(extra["Sexe"]) === "f";
-      const age = Number.parseInt(extra["Age"] ?? "", 10);
-      const known = byEmail.get(email);
-      if (known) {
-        // Même adresse (ex. une mère et sa fille licenciées) : un seul e-mail, fonctions réunies.
-        known.roles = [...new Set([...known.roles, ...roles])];
-        if (licence && !known.licence?.includes(licence)) known.licence = known.licence ? `${known.licence} · ${licence}` : licence;
-        known.woman ||= woman;
-        if (Number.isFinite(age) && (known.age == null || age > known.age)) known.age = age;
-        continue;
-      }
+      const ageN = Number.parseInt(extra["Age"] ?? "", 10);
+      const age = Number.isFinite(ageN) ? ageN : null;
+      const member = memberByEmail.get(email);
+      const phones = parts(r.phone);
       const contact: FiefContact = {
         id: r.id,
         listId: r.list_id,
+        listName: listName.get(r.list_id) ?? "",
         civility: r.civility,
         firstName: r.first_name,
         lastName: r.last_name ?? (r.first_name ? null : r.name),
         email,
-        club: r.club,
+        clubs: parts(r.club),
+        clubTown: parts(extra["Localité club"])[0] ?? null,
+        districts: districtsOf(extra["Centre de gestion"], r.postal_code),
         postalCode: r.postal_code,
         city: r.city,
-        roles,
-        licence,
-        woman,
-        age: Number.isFinite(age) ? age : null,
-        status: unsubSet.has(email) ? "unsubscribed" : memberSet.has(email) ? "member" : appliedSet.has(email) ? "applied" : null,
+        roles: rolesOf(extra["Code catégorie"], listName.get(r.list_id) ?? ""),
+        categories: parts(extra["Sous catégorie"]),
+        woman: ["madame", "mademoiselle", "mme", "mlle"].includes(civ) || lower(extra["Sexe"]).startsWith("f"),
+        age,
+        birthDate: parts(extra["Né(e) le"])[0] ?? null,
+        licenceNumber: parts(extra["Numéro personne"])[0] ?? null,
+        phone: phones[0] ?? null,
+        otherPhones: [
+          ...phones.slice(1),
+          ...["Téléphone domicile", "Téléphone autre", "Mobile travail", "Téléphone travail"].flatMap((k) => parts(extra[k])),
+        ].filter((x, i, all) => x !== phones[0] && all.indexOf(x) === i),
+        sharedWith: [],
+        fief: member ? { userId: member.user_id, joinedAt: member.joined_at ?? null, status: member.status ?? null } : null,
+        status: unsubSet.has(email) ? "unsubscribed" : member ? "member" : appliedSet.has(email) ? "applied" : null,
       };
-      byEmail.set(email, contact);
-      contacts.push(contact);
+      const at = byEmail.get(email);
+      if (at === undefined) {
+        byEmail.set(email, contacts.length);
+        contacts.push(contact);
+        continue;
+      }
+      // Même adresse (ex. une mère et sa fille licenciées) : un seul e-mail. La fiche gardée est celle de
+      // la plus âgée (c'est elle qui lit l'adresse, et « Bonjour Prénom » s'adresse à elle) ; fonctions réunies.
+      const known = contacts[at];
+      const keepNew = (contact.age ?? -1) > (known.age ?? -1);
+      const main = keepNew ? contact : known;
+      const other = keepNew ? known : contact;
+      contacts[at] = {
+        ...main,
+        roles: [...new Set([...main.roles, ...other.roles])],
+        woman: main.woman || other.woman,
+        sharedWith: [
+          ...main.sharedWith,
+          ...other.sharedWith,
+          { name: [other.firstName, other.lastName].filter(Boolean).join(" "), age: other.age },
+        ],
+      };
     }
     // La table des désinscriptions n'existe pas encore (SQL non appliqué) : envoi bloqué, la liste reste consultable.
     return { contacts, mailingReady: unsub.ready };
@@ -314,6 +353,42 @@ export async function sendFiefMailing(
       skipped: contactIds.length - targets.length,
       error: errors.length ? `${errors.length} lot(s) refusé(s) : ${errors[0]}` : null,
     };
+  });
+}
+
+/* ---------- Message individuel ---------- */
+
+/**
+ * E-mail à une seule personne de l'annuaire, écrit depuis sa fiche : signé du nom de la personne
+ * connectée, et les réponses lui arrivent directement (Reply-To = son adresse).
+ */
+export async function sendFiefDirectEmail(contactId: string, subject: string, body: string): Promise<ActionResult<string>> {
+  return toResult(async () => {
+    const { userId, email: senderEmail } = await requireManager();
+    if (!subject.trim()) throw new Error("L'objet est vide.");
+    if (!body.trim()) throw new Error("Le message est vide.");
+    if (!senderEmail) throw new Error("Votre compte n'a pas d'adresse e-mail : les réponses ne pourraient pas vous arriver.");
+    if (!isTransactionalEmailConfigured()) throw new Error("L'envoi d'e-mails n'est pas configuré (Brevo / Resend).");
+    const service = createServiceClient();
+    const [{ data: c, error }, { data: me }] = await Promise.all([
+      service.from("registration_contact_list_members").select("first_name, email, email_secondary").eq("id", contactId).maybeSingle(),
+      service.from("profiles").select("first_name, last_name").eq("id", userId).maybeSingle(),
+    ]);
+    if (error) throw new Error(error.message);
+    const to = lower(c?.email) || lower(c?.email_secondary);
+    if (!c || !to) throw new Error("Cette fiche n'a pas d'adresse e-mail.");
+    const sender = [me?.first_name, me?.last_name].filter(Boolean).join(" ") || senderEmail;
+    const message = renderFiefEmail({
+      to,
+      firstName: c.first_name?.trim() || null,
+      subject: subject.trim(),
+      paragraphs: [...paragraphs(body), `${sender}\n${senderEmail}`],
+      footer: `Message envoyé par ${sender} (FIEF — Ligue du Grand Est de Football). Pour répondre, répondez simplement à cet e-mail.`,
+      replyTo: senderEmail,
+    });
+    const { sent, errors } = await sendTransactionalBatch([message], async () => {});
+    if (!sent) throw new Error(errors[0] ?? "Échec de l'envoi.");
+    return to;
   });
 }
 
