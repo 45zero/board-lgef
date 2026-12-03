@@ -13,6 +13,8 @@ import {
   LayoutDashboard,
   Megaphone,
   Newspaper,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Search,
   Settings,
@@ -72,8 +74,29 @@ function ago(iso: string) {
   return fmtDate(iso);
 }
 
+const SIDEBAR_KEY = "board-lgef:fief-sidebar-collapsed";
+
 export function FiefScreen() {
   const [tab, setTab] = useState<Tab>("home");
+  // Colonne de navigation repliable (icônes seules), choix gardé sur l'appareil.
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return typeof window !== "undefined" && window.localStorage.getItem(SIDEBAR_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = () =>
+    setCollapsed((v) => {
+      try {
+        window.localStorage.setItem(SIDEBAR_KEY, v ? "0" : "1");
+      } catch {
+        /* stockage indisponible : le choix vaut pour la session */
+      }
+      return !v;
+    });
+  // Emplacement des icônes d'un onglet dans l'en-tête (ex. Annuaire : message, aperçu, historique).
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [overview, setOverview] = useState<FiefOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -99,7 +122,7 @@ export function FiefScreen() {
   ];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4">
+    <div className="mx-auto max-w-[1480px] space-y-4 p-4">
       <div className="flex flex-wrap items-center gap-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/fief/crest.png" alt="" width={40} height={43} className="h-auto w-10" />
@@ -109,12 +132,50 @@ export function FiefScreen() {
           </h1>
           <p className="text-xs text-ink-3">Femmes Investies dans l&apos;Encadrement du Football</p>
         </div>
-        <a href={PUBLIC_URL} target="_blank" rel="noopener" className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-link hover:underline">
+        <div ref={setToolbar} className="ml-auto flex items-center gap-1.5" />
+        <a href={PUBLIC_URL} target="_blank" rel="noopener" className="flex items-center gap-1.5 text-xs font-semibold text-link hover:underline">
           Ouvrir fief.lgef.fr <ExternalLink size={12} />
         </a>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex items-start gap-4">
+        {/* Navigation : colonne latérale (repliable) sur grand écran */}
+        <aside
+          className={`sticky top-4 hidden shrink-0 flex-col gap-0.5 rounded-panel border border-line bg-card p-2 transition-[width] duration-200 lg:flex ${collapsed ? "w-[58px]" : "w-[210px]"}`}
+        >
+          {tabs.map((t) => {
+            const on = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => setTab(t.id)}
+                title={collapsed ? t.label : undefined}
+                className={`relative flex items-center gap-2.5 rounded-btn px-2.5 py-2 text-sm font-semibold ${on ? "bg-navy text-white" : "text-ink-2 hover:bg-hover"} ${collapsed ? "justify-center" : ""}`}
+              >
+                <t.icon size={17} className="shrink-0" />
+                {!collapsed && <span className="min-w-0 flex-1 truncate text-left">{t.label}</span>}
+                {!!t.badge &&
+                  (collapsed ? (
+                    <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-red" />
+                  ) : (
+                    <span className={`rounded-full px-1.5 text-[11px] ${on ? "bg-white/20" : "bg-red text-white"}`}>{t.badge}</span>
+                  ))}
+              </button>
+            );
+          })}
+          <button
+            onClick={toggleSidebar}
+            title={collapsed ? "Déplier le menu" : "Replier le menu"}
+            className={`mt-1 flex items-center gap-2 border-t border-line px-2.5 pb-1 pt-2.5 text-xs font-semibold text-ink-4 hover:text-ink ${collapsed ? "justify-center" : ""}`}
+          >
+            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            {!collapsed && "Replier"}
+          </button>
+        </aside>
+
+        <div className="min-w-0 flex-1 space-y-4">
+      {/* Petit écran : onglets en ligne */}
+      <div className="flex flex-wrap gap-2 lg:hidden">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -164,7 +225,7 @@ export function FiefScreen() {
 
       {overview && tab === "requests" && <RequestsTab labels={functionLabels} onChanged={reload} />}
       {overview && tab === "members" && <MembersTab labels={functionLabels} onChanged={reload} />}
-      {overview && tab === "directory" && <FiefDirectoryMailing />}
+      {overview && tab === "directory" && <FiefDirectoryMailing toolbar={toolbar} />}
       {overview && tab === "feed" && <FeedTab />}
       {overview && tab === "documents" && (
         <div className="rounded-card border border-line bg-[#F3F6FB] p-4">
@@ -180,6 +241,8 @@ export function FiefScreen() {
       {overview && tab === "events" && <EventsTab />}
       {overview && tab === "ads" && <FiefAdsAdmin />}
       {overview && tab === "settings" && <SettingsTab overview={overview} onSaved={reload} />}
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { BookUser, Eye, History, Mail, MessageCircle, Search, Send, X } from "lucide-react";
 import { unwrap } from "@/lib/board/actionResult";
 import { Toggle } from "@/components/board/Toggle";
@@ -25,6 +26,7 @@ import { FiefBadge, FiefContactDossier, contactName, displayPhone, whatsappUrl }
 // filtrer (fonction, district, majeures, femmes, déjà membres), cocher ou prendre toute la liste, écrire le
 // message et l'envoyer par e-mail. Ex. : annonce à toutes les femmes du football du Grand Est pour rejoindre
 // FIEF. Clic sur une ligne : la fiche de la personne (photo FIEF, coordonnées, WhatsApp, e-mail individuel).
+// Message, aperçu et historique : icônes dans l'en-tête de FIEF (`toolbar`), ouverts en volet.
 
 const PAGE = 200;
 const DRAFT_KEY = "fief-mailing-draft";
@@ -50,7 +52,26 @@ function emptyDraft(adhesionUrl: string): FiefMailingDraft {
 const fmtDate = (iso: string) =>
   new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export function FiefDirectoryMailing() {
+function Drawer({ title, onClose, children }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-[60] flex justify-end bg-black/30" onClick={onClose}>
+      <aside className="flex h-full w-full max-w-[580px] flex-col overflow-hidden border-l border-line bg-card shadow-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2 text-sm font-bold text-ink">{title}</div>
+          <button onClick={onClose} className="text-ink-4 hover:text-ink" aria-label="Fermer">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+      </aside>
+    </div>
+  );
+}
+
+const compact = (n: number) => (n >= 1000 ? `${Math.floor(n / 100) / 10} k`.replace(".", ",") : String(n));
+
+export function FiefDirectoryMailing({ toolbar = null }: { toolbar?: HTMLElement | null }) {
+  const [panel, setPanel] = useState<"message" | "history" | null>(null);
   const [directories, setDirectories] = useState<FiefDirectory[] | null>(null);
   const [listIds, setListIds] = useState<string[]>([]);
   const [contacts, setContacts] = useState<FiefContact[] | null>(null);
@@ -246,8 +267,31 @@ export function FiefDirectoryMailing() {
   const input = "w-full rounded-btn border border-line bg-card px-2.5 py-2 text-sm outline-none focus:border-navy";
   const canSend = mailingReady && defaults.configured && recipients.length > 0 && busy === null;
 
+  const iconBtn = "relative flex h-8 w-8 items-center justify-center rounded-btn border border-line bg-card text-ink-2 hover:bg-hover disabled:opacity-50";
+  const tools = (
+    <>
+      <button
+        onClick={() => setPanel("message")}
+        title={`Écrire le message (${recipients.length} destinataire${recipients.length > 1 ? "s" : ""})`}
+        className={`${iconBtn} ${panel === "message" ? "border-navy text-navy" : ""}`}
+      >
+        <Mail size={15} />
+        {recipients.length > 0 && (
+          <span className="absolute -right-1.5 -top-1.5 rounded-full bg-navy px-1 text-[9px] font-bold leading-[14px] text-white">{compact(recipients.length)}</span>
+        )}
+      </button>
+      <button onClick={preview} disabled={busy !== null} title="Aperçu de l'e-mail" className={iconBtn}>
+        <Eye size={15} />
+      </button>
+      <button onClick={() => setPanel("history")} title="Envois précédents" className={`${iconBtn} ${panel === "history" ? "border-navy text-navy" : ""}`}>
+        <History size={15} />
+      </button>
+    </>
+  );
+
   return (
     <div className="space-y-4">
+      {toolbar ? createPortal(tools, toolbar) : <div className="flex justify-end gap-1.5">{tools}</div>}
       {/* Annuaires, filtres et liste, sur toute la largeur (toutes les colonnes lisibles) */}
         <section className="flex min-h-0 flex-col gap-3 rounded-panel border border-line bg-card p-4">
           <div className="flex items-center gap-2 text-sm font-bold text-ink">
@@ -351,6 +395,11 @@ export function FiefDirectoryMailing() {
             <span className="font-semibold text-ink">
               {loadingContacts ? "Chargement…" : `${recipients.length} destinataire${recipients.length > 1 ? "s" : ""}`}
               {pickedVisible.length > 0 && <span className="font-normal text-ink-4"> (cochées) — sinon toute la liste ({filtered.length})</span>}
+              {recipients.length > 0 && (
+                <button onClick={() => setPanel("message")} className="ml-2 font-semibold text-link hover:underline">
+                  Écrire le message
+                </button>
+              )}
             </span>
             <span className="text-ink-4">
               {counts.unsubscribed > 0 && `${counts.unsubscribed} désinscrite${counts.unsubscribed > 1 ? "s" : ""} des envois groupés`}
@@ -451,79 +500,90 @@ export function FiefDirectoryMailing() {
           </div>
         </section>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:items-start">
-        {/* Message */}
-        <section className="flex flex-col gap-3 rounded-panel border border-line bg-card p-4">
-          <div className="flex items-center gap-2 text-sm font-bold text-ink">
-            <Mail size={15} /> Message
-          </div>
-          {!mailingReady && (
-            <p className="rounded-btn bg-warn-bg px-3 py-2 text-xs text-warn">
-              Envoi disponible après la mise à jour de la base (historique et désinscriptions). La liste et l&apos;aperçu fonctionnent déjà.
-            </p>
-          )}
-          {!defaults.configured && (
-            <p className="rounded-btn bg-bad-bg px-3 py-2 text-xs text-bad">L&apos;envoi d&apos;e-mails n&apos;est pas configuré sur le serveur (Brevo / Resend).</p>
-          )}
-          <label className="space-y-1">
-            <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-ink-4">Objet</span>
-            <input value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} className={input} />
-          </label>
-          <label className="space-y-1">
-            <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-ink-4">Message — une ligne vide sépare deux paragraphes</span>
-            <textarea value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} rows={10} className={`${input} resize-y leading-relaxed`} />
-          </label>
-          <div className="space-y-2 rounded-btn border border-line p-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-ink-2">
-              <Toggle on={withButton} onClick={() => setWithButton((v) => !v)} /> Bouton dans l&apos;e-mail
-            </div>
-            {withButton && (
-              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
-                <input value={draft.buttonLabel} onChange={(e) => setDraft({ ...draft, buttonLabel: e.target.value })} placeholder="Texte du bouton" className={input} />
-                <input value={draft.buttonUrl} onChange={(e) => setDraft({ ...draft, buttonUrl: e.target.value })} placeholder="https://…" className={input} />
+      {panel === "message" && (
+        <Drawer
+          onClose={() => setPanel(null)}
+          title={
+            <>
+              <Mail size={15} /> Message à {recipients.length} personne{recipients.length > 1 ? "s" : ""}
+            </>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            {!mailingReady && (
+              <p className="rounded-btn bg-warn-bg px-3 py-2 text-xs text-warn">
+                Envoi disponible après la mise à jour de la base (historique et désinscriptions). La liste et l&apos;aperçu fonctionnent déjà.
+              </p>
+            )}
+            {!defaults.configured && (
+              <p className="rounded-btn bg-bad-bg px-3 py-2 text-xs text-bad">L&apos;envoi d&apos;e-mails n&apos;est pas configuré sur le serveur (Brevo / Resend).</p>
+            )}
+            <label className="space-y-1">
+              <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-ink-4">Objet</span>
+              <input value={draft.subject} onChange={(e) => setDraft({ ...draft, subject: e.target.value })} className={input} />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-ink-4">Message — une ligne vide sépare deux paragraphes</span>
+              <textarea value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} rows={10} className={`${input} resize-y leading-relaxed`} />
+            </label>
+            <div className="space-y-2 rounded-btn border border-line p-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-ink-2">
+                <Toggle on={withButton} onClick={() => setWithButton((v) => !v)} /> Bouton dans l&apos;e-mail
               </div>
-            )}
-            {withButton && draft.buttonUrl.replace(/\/+$/, "") === defaults.adhesionUrl && (
-              <p className="text-[11px] text-ink-4">Page d&apos;adhésion FIEF : le formulaire s&apos;ouvre déjà rempli avec le nom et l&apos;adresse de chaque destinataire.</p>
-            )}
-            {withButton && draft.buttonUrl.replace(/\/+$/, "") !== defaults.adhesionUrl && (
-              <button onClick={() => setDraft({ ...draft, buttonUrl: defaults.adhesionUrl, buttonLabel: draft.buttonLabel || "Rejoindre FIEF" })} className="text-[11px] font-semibold text-link hover:underline">
-                Lien vers la page d&apos;adhésion FIEF
+              {withButton && (
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+                  <input value={draft.buttonLabel} onChange={(e) => setDraft({ ...draft, buttonLabel: e.target.value })} placeholder="Texte du bouton" className={input} />
+                  <input value={draft.buttonUrl} onChange={(e) => setDraft({ ...draft, buttonUrl: e.target.value })} placeholder="https://…" className={input} />
+                </div>
+              )}
+              {withButton && draft.buttonUrl.replace(/\/+$/, "") === defaults.adhesionUrl && (
+                <p className="text-[11px] text-ink-4">Page d&apos;adhésion FIEF : le formulaire s&apos;ouvre déjà rempli avec le nom et l&apos;adresse de chaque destinataire.</p>
+              )}
+              {withButton && draft.buttonUrl.replace(/\/+$/, "") !== defaults.adhesionUrl && (
+                <button onClick={() => setDraft({ ...draft, buttonUrl: defaults.adhesionUrl, buttonLabel: draft.buttonLabel || "Rejoindre FIEF" })} className="text-[11px] font-semibold text-link hover:underline">
+                  Lien vers la page d&apos;adhésion FIEF
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] leading-relaxed text-ink-4">
+              Chaque e-mail commence par « Bonjour Prénom, », porte l&apos;habillage FIEF et un lien « Ne plus recevoir ces e-mails ».
+              {defaults.replyTo && <> Les réponses arrivent à {defaults.replyTo}.</>}
+            </p>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button onClick={preview} disabled={busy !== null} className="flex items-center gap-1.5 rounded-btn border border-line px-3 py-2 text-xs font-semibold text-ink-2 hover:bg-hover disabled:opacity-50">
+                <Eye size={13} /> {busy === "preview" ? "Aperçu…" : "Aperçu"}
               </button>
-            )}
+              <button
+                onClick={test}
+                disabled={busy !== null || !defaults.configured}
+                className="flex items-center gap-1.5 rounded-btn border border-line px-3 py-2 text-xs font-semibold text-ink-2 hover:bg-hover disabled:opacity-50"
+              >
+                <Mail size={13} /> {busy === "test" ? "Envoi…" : "M'envoyer un essai"}
+              </button>
+              <button onClick={send} disabled={!canSend} className="ml-auto flex items-center gap-1.5 rounded-btn bg-navy px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
+                <Send size={13} /> {busy === "send" ? "Envoi en cours…" : `Envoyer à ${recipients.length} personne${recipients.length > 1 ? "s" : ""}`}
+              </button>
+            </div>
+            {message && <p className={`rounded-btn px-3 py-2 text-xs ${message.ok ? "bg-good-bg text-good" : "bg-bad-bg text-bad"}`}>{message.text}</p>}
           </div>
-          <p className="text-[11px] leading-relaxed text-ink-4">
-            Chaque e-mail commence par « Bonjour Prénom, », porte l&apos;habillage FIEF et un lien « Ne plus recevoir ces e-mails ».
-            {defaults.replyTo && <> Les réponses arrivent à {defaults.replyTo}.</>}
-          </p>
+        </Drawer>
+      )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button onClick={preview} disabled={busy !== null} className="flex items-center gap-1.5 rounded-btn border border-line px-3 py-2 text-xs font-semibold text-ink-2 hover:bg-hover disabled:opacity-50">
-              <Eye size={13} /> {busy === "preview" ? "Aperçu…" : "Aperçu"}
-            </button>
-            <button
-              onClick={test}
-              disabled={busy !== null || !defaults.configured}
-              className="flex items-center gap-1.5 rounded-btn border border-line px-3 py-2 text-xs font-semibold text-ink-2 hover:bg-hover disabled:opacity-50"
-            >
-              <Mail size={13} /> {busy === "test" ? "Envoi…" : "M'envoyer un essai"}
-            </button>
-            <button onClick={send} disabled={!canSend} className="ml-auto flex items-center gap-1.5 rounded-btn bg-navy px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
-              <Send size={13} /> {busy === "send" ? "Envoi en cours…" : `Envoyer à ${recipients.length} personne${recipients.length > 1 ? "s" : ""}`}
-            </button>
-          </div>
-          {message && <p className={`rounded-btn px-3 py-2 text-xs ${message.ok ? "bg-good-bg text-good" : "bg-bad-bg text-bad"}`}>{message.text}</p>}
-        </section>
-
-        <section className="rounded-panel border border-line bg-card p-4">
-          <div className="mb-2 flex items-center gap-2 text-sm font-bold text-ink">
-            <History size={15} /> Envois précédents
-            {!!history?.unsubscribed && (
-              <span className="text-xs font-normal text-ink-4">
-                · {history.unsubscribed} adresse{history.unsubscribed > 1 ? "s" : ""} désinscrite{history.unsubscribed > 1 ? "s" : ""}
-              </span>
-            )}
-          </div>
+      {panel === "history" && (
+        <Drawer
+          onClose={() => setPanel(null)}
+          title={
+            <>
+              <History size={15} /> Envois précédents
+              {!!history?.unsubscribed && (
+                <span className="text-xs font-normal text-ink-4">
+                  · {history.unsubscribed} adresse{history.unsubscribed > 1 ? "s" : ""} désinscrite{history.unsubscribed > 1 ? "s" : ""}
+                </span>
+              )}
+            </>
+          }
+        >
           {!history ? (
             <p className="text-xs text-ink-4">Chargement…</p>
           ) : history.mailings.length === 0 ? (
@@ -544,7 +604,7 @@ export function FiefDirectoryMailing() {
                     onClick={() => {
                       setDraft({ subject: m.subject, body: m.body, buttonLabel: m.buttonLabel ?? "", buttonUrl: m.buttonUrl ?? "" });
                       setWithButton(!!m.buttonUrl);
-                      window.scrollTo({ top: 0, behavior: "smooth" });
+                      setPanel("message");
                     }}
                     className="font-semibold text-link hover:underline"
                   >
@@ -554,15 +614,15 @@ export function FiefDirectoryMailing() {
               ))}
             </ul>
           )}
-        </section>
-      </div>
+        </Drawer>
+      )}
 
       {open && (
         <FiefContactDossier key={open.contact.id} contact={open.contact} compose={open.compose} senderEmail={defaults.replyTo} onClose={() => setOpen(null)} />
       )}
 
       {previewHtml && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => setPreviewHtml(null)}>
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" onClick={() => setPreviewHtml(null)}>
           <div className="flex h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-modal border border-line bg-card shadow-modal" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
               <span className="text-sm font-bold text-ink">Aperçu — {draft.subject}</span>
