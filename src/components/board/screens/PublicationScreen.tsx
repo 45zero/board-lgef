@@ -1808,11 +1808,14 @@ export function NewPublicationDialog({
   onClose,
   onCreated,
   initialFiles = [],
+  proposal = false,
 }: {
   onClose: () => void;
   onCreated?: (pubId: string) => void;
   /** Médias déjà choisis (dépôt depuis le tableau de bord). */
   initialFiles?: File[];
+  /** Déposé par quelqu'un qui ne publie pas : la publication attend l'équipe de publication. */
+  proposal?: boolean;
 }) {
   const { userId } = useMe();
   const { runTask } = useBackgroundTasks();
@@ -1860,7 +1863,10 @@ export function NewPublicationDialog({
           userId
         );
       },
-      { success: () => "Prête dans « À publier » — choisissez les réseaux pour la publier." }
+      {
+        success: () =>
+          proposal ? "Envoyée à l'équipe de publication — merci !" : "Prête dans « À publier » — choisissez les réseaux pour la publier.",
+      }
     ).then((id) => {
       if (id) onCreated?.(id);
     });
@@ -1895,7 +1901,9 @@ export function NewPublicationDialog({
                 <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
                   <Send size={14} /> Non
                 </div>
-                <div className="mt-1 text-[11px] text-ink-4">Publication directe depuis le centre de publication.</div>
+                <div className="mt-1 text-[11px] text-ink-4">
+                  {proposal ? "Les médias sont envoyés à l'équipe de publication." : "Publication directe depuis le centre de publication."}
+                </div>
               </button>
             </div>
           </div>
@@ -2021,7 +2029,7 @@ export function NewPublicationDialog({
                 Retour
               </button>
               <button onClick={create} disabled={converting} className="rounded-btn bg-navy px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
-                Continuer vers la publication
+                {proposal ? "Envoyer" : "Continuer vers la publication"}
               </button>
             </div>
           </div>

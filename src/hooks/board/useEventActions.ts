@@ -65,6 +65,12 @@ export function useEventActions() {
         .eq("id", id)
         .maybeSingle();
       const sameTime = (a: string | null | undefined, b: string) => !!a && new Date(a).getTime() === new Date(b).getTime();
+      // Le message, lui, est ouvert à tous (sql/2026-12-03_message_et_depot_ouverts.sql) : ce champ seul.
+      let messageChanged = !!cur && (cur.organizer_message ?? "").trim() !== (payload.message || "").trim();
+      if (messageChanged) {
+        const { data: saved, error: msgError } = await supabase.rpc("set_event_message" as never, { p_event: id, p_message: payload.message || "" } as never);
+        if (!msgError && saved === true) messageChanged = false;
+      }
       const changed =
         !!cur &&
         (cur.title !== payload.title ||
@@ -72,11 +78,13 @@ export function useEventActions() {
           (cur.location ?? "") !== (payload.location || "") ||
           !!cur.online_meeting !== payload.onlineMeeting ||
           !!cur.registration_enabled !== payload.registrationEnabled ||
-          (cur.organizer_message ?? "") !== (payload.message || "") ||
+          messageChanged ||
           !sameTime(cur.start_date, payload.startISO) ||
           !sameTime(cur.end_date, payload.endISO));
       if (changed) {
-        alert("Vos rappels et présences sont enregistrés. Les autres changements n'ont pas été pris en compte : seuls l'organisateur, les personnes du pôle et la coordination médias peuvent modifier cet événement.");
+        alert(
+          `${messageChanged ? "Vos rappels et présences sont enregistrés" : "Votre message, vos rappels et vos présences sont enregistrés"}. Les autres changements n'ont pas été pris en compte : seuls l'organisateur, les personnes du pôle et la coordination médias peuvent modifier cet événement.`
+        );
       }
       return true;
     }

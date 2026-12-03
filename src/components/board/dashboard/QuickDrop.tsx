@@ -49,14 +49,14 @@ async function smallPreview(file: File): Promise<string | null> {
  * Sur mobile, rien : « Photo » et « Post » y mènent déjà aux frais et au centre de publication.
  */
 export function QuickDrop() {
-  // Frais si le module Frais est ouvert à la personne, médias si elle peut publier.
+  // Frais si le module Frais est ouvert à la personne. Médias : tout le monde — qui ne publie pas
+  // envoie ses photos / vidéos à l'équipe de publication (sql/2026-12-03_message_et_depot_ouverts.sql).
   const canExpense = canShowModule(useVisibleModules(), "frais");
-  const canMedia = useCanPublish() === true;
-  if (!canExpense && !canMedia) return null;
-  return <QuickDropInner canExpense={canExpense} canMedia={canMedia} />;
+  const proposal = useCanPublish() !== true;
+  return <QuickDropInner canExpense={canExpense} canMedia proposal={proposal} />;
 }
 
-function QuickDropInner({ canExpense, canMedia }: { canExpense: boolean; canMedia: boolean }) {
+function QuickDropInner({ canExpense, canMedia, proposal }: { canExpense: boolean; canMedia: boolean; proposal: boolean }) {
   const [items, setItems] = useState<Item[]>([]);
   const [dragging, setDragging] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
@@ -334,7 +334,8 @@ function QuickDropInner({ canExpense, canMedia }: { canExpense: boolean; canMedi
           document.body
         )}
 
-      {mediaFiles && <NewPublicationDialog initialFiles={mediaFiles} onClose={() => setMediaFiles(null)} />}
+      {/* Dans <body> : le flou de la barre du haut enfermait la fenêtre dans ses 62 px (vidéo déposée). */}
+      {mediaFiles && createPortal(<NewPublicationDialog initialFiles={mediaFiles} proposal={proposal} onClose={() => setMediaFiles(null)} />, document.body)}
     </>
   );
 }
