@@ -15,7 +15,7 @@ import {
   type EmailBlock,
 } from "@/lib/board/registrationEmail";
 import { createServiceClient } from "@/lib/supabase/serviceClient";
-import { personName, greetingName, normalizeFrPhone, type ClubContact } from "@/lib/board/clubContacts";
+import { personName, greetingName, normalizeFrPhone, PERSON_NUMBER_KEY, type ClubContact } from "@/lib/board/clubContacts";
 import { isTransactionalEmailConfigured, sendTransactionalBatch, type EmailMessage } from "@/lib/email/transactional";
 import { isWhatsAppConfigured, sendWhatsAppEventInvite } from "@/lib/whatsapp";
 import type { Database, Json } from "@/lib/supabase/database.types";
@@ -447,9 +447,18 @@ export async function importClubContactsIntoList(listId: string, contacts: ClubC
     extra: Json;
   };
   const cols = "id, club_number, email, phone, first_name, last_name, address, postal_code, city, extra";
-  const clubNumbers = contacts.map((c) => c.clubNumber).filter((n): n is string => !!n);
-  const emails = contacts.filter((c) => !c.clubNumber && c.email).map((c) => c.email!);
-  const phones = contacts.filter((c) => !c.clubNumber && !c.email && c.phone).map((c) => c.phone!);
+  // Licenciées : retrouvées par numéro de personne (plusieurs par club) ; clubs par numéro ; sinon email / mobile.
+  const personNumbers = contacts.map((c) => c.personNumber).filter((n): n is string => !!n);
+  const clubNumbers = contacts.filter((c) => !c.personNumber && c.clubNumber).map((c) => c.clubNumber!);
+  const emails = contacts.filter((c) => !c.personNumber && !c.clubNumber && c.email).map((c) => c.email!);
+  const phones = contacts.filter((c) => !c.personNumber && !c.clubNumber && !c.email && c.phone).map((c) => c.phone!);
+  const personKey = `extra->>${PERSON_NUMBER_KEY}`;
+  const persons = await fetchRowsByIds<Member>(personNumbers, (chunk) =>
+    supabase.from("registration_contact_list_members").select(cols).eq("list_id", listId).in(personKey, chunk)
+  );
+  const byPerson = new Map(
+    persons.map((m) => [(m.extra as Record<string, string> | null)?.[PERSON_NUMBER_KEY] ?? "", m] as const)
+  );
   const existing = [
     ...(await fetchRowsByIds<Member>(clubNumbers, (chunk) =>
       supabase.from("registration_contact_list_members").select(cols).eq("list_id", listId).in("club_number", chunk)
@@ -481,7 +490,9 @@ export async function importClubContactsIntoList(listId: string, contacts: ClubC
       postal_code: c.postalCode,
       city: c.city,
     };
-    const match = c.clubNumber
+    const match = c.personNumber
+      ? byPerson.get(c.personNumber)
+      : c.clubNumber
       ? byClub.get(c.clubNumber)
       : (c.email && byEmail.get(c.email)) || (c.phone && byPhone.get(c.phone)) || undefined;
     if (!match) {

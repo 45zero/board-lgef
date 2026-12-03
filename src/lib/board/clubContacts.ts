@@ -16,6 +16,12 @@ export interface ClubContact {
   address: string | null;
   postalCode: string | null;
   city: string | null;
+  /**
+   * Numéro de personne fédéral (extraction de licenciées : une ligne par licence). Présent, il identifie la fiche à la
+   * place du numéro de club — sinon toutes les licenciées d'un club seraient fusionnées en une seule fiche.
+   * Gardé aussi dans `extra` sous PERSON_NUMBER_KEY (l'import retrouve les fiches existantes par cette clé).
+   */
+  personNumber: string | null;
   /** Colonnes du fichier non reconnues, gardées telles quelles (« Titre dans la commission », futures infos club…). */
   extra: Record<string, string>;
 }
@@ -51,6 +57,9 @@ const COLUMNS = {
   postalCode: ["codepostalclub", "codepostal", "cp"],
   city: ["bureaudistributeurclub", "bureaudistributeur", "ville", "commune", "villeclub"],
 } as const;
+
+/** Clé de `extra` où est rangé le numéro de personne (recherche des fiches existantes à l'import). */
+export const PERSON_NUMBER_KEY = "Numéro personne";
 
 /** Colonnes connues mais volontairement non reprises dans `extra` (le titre fédéral des présidents est toujours le même). */
 const IGNORED = new Set(["titrelibelle"]);
@@ -132,7 +141,8 @@ export function parseClubExportRows(rows: unknown[][]): { contacts: ClubContact[
   }
 
   const at = (r: unknown[], i: number) => (i >= 0 ? cell(r[i]) : null);
-  const knownIdx = new Set(Object.values(col).filter((i) => i >= 0));
+  const personCol = headers.indexOf("numeropersonne");
+  const knownIdx = new Set([...Object.values(col), personCol].filter((i) => i >= 0));
   const extraCols = rows[0]
     .map((h, i) => ({ label: cell(h), i }))
     .filter((c): c is { label: string; i: number } => !!c.label && !knownIdx.has(c.i) && !IGNORED.has(normalizeHeader(c.label)));
@@ -162,19 +172,26 @@ export function parseClubExportRows(rows: unknown[][]): { contacts: ClubContact[
         [at(r, col.addressComplement), at(r, col.addressStreet), at(r, col.addressPlace)].filter(Boolean).join(", ") || null,
       postalCode: at(r, col.postalCode),
       city: at(r, col.city),
+      personNumber: at(r, personCol),
       extra: Object.fromEntries(
         extraCols.map((c) => [c.label, at(r, c.i)] as const).filter((e): e is [string, string] => !!e[1])
       ),
     };
+    if (contact.personNumber) contact.extra[PERSON_NUMBER_KEY] = contact.personNumber;
 
-    // Un club = une ligne (numéro de club) ; sans numéro, une personne = son email, à défaut son mobile.
-    const key = contact.clubNumber ? `club:${contact.clubNumber}` : `pers:${email ?? phone}`;
+    // Une licenciée = son numéro de personne (plusieurs licences fusionnées) ; sinon un club = une ligne (numéro de
+    // club) ; sans numéro, une personne = son email, à défaut son mobile.
+    const key = contact.personNumber
+      ? `lic:${contact.personNumber}`
+      : contact.clubNumber
+        ? `club:${contact.clubNumber}`
+        : `pers:${email ?? phone}`;
     const existing = byKey.get(key);
     if (!existing) {
       byKey.set(key, contact);
       continue;
     }
-    if (!contact.clubNumber && contact.club && !existing.club?.split(" · ").includes(contact.club)) {
+    if ((contact.personNumber || !contact.clubNumber) && contact.club && !existing.club?.split(" · ").includes(contact.club)) {
       existing.club = existing.club ? `${existing.club} · ${contact.club}` : contact.club;
     }
     existing.phone ??= contact.phone;
