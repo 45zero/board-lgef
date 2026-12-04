@@ -188,9 +188,12 @@ export async function createPublication(input: NewPublicationInput, createdBy: s
   if (error || !data) throw new Error(error?.message ?? "Impossible de créer la publication.");
   // Les fichiers envoyés dans un événement ont déjà été mis un par un dans « À publier » par le
   // déclencheur queue_event_media_for_publication : on retire ces doublons, sinon le média reste
-  // dans « À publier » une fois la publication faite. Un échec ici ne bloque pas la création.
+  // dans « À publier » une fois la publication faite. claim_publication_files (security definer) le fait
+  // aussi pour un déposant hors équipe de publication, qui n'a pas le droit de supprimer ces fiches ;
+  // si elle n'existe pas encore en base, retrait direct. Un échec ici ne bloque pas la création.
   if (input.fileIds.length > 0) {
-    await claimFilesForPublication(data.id, input.fileIds).catch((e) => console.error("[createPublication.claim]", e));
+    const { error: claimError } = await supabase.rpc("claim_publication_files", { p_publication: data.id, p_file_ids: input.fileIds });
+    if (claimError) await claimFilesForPublication(data.id, input.fileIds).catch((e) => console.error("[createPublication.claim]", e));
   }
   return data.id;
 }
