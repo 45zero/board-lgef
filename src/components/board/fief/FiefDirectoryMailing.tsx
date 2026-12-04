@@ -35,7 +35,8 @@ const normalize = (s: string) =>
   s
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
 
 function emptyDraft(adhesionUrl: string): FiefMailingDraft {
   return {

@@ -20,7 +20,7 @@ const AUDIENCES: { id: FiefAudience; label: string }[] = [
   { id: "members", label: "Une sélection de personnes" },
 ];
 
-const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 export function FiefEventShare({ eventId, onSaved }: { eventId: string; onSaved?: () => void }) {
   const [state, setState] = useState<FiefEventShareState | null>(null);

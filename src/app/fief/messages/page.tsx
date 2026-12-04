@@ -166,7 +166,7 @@ function PeoplePicker({ meId, onPick, onClose }: { meId: string; onPick: (p: Fee
       .then(({ data }) => setPeople(((data ?? []) as DirectoryEntry[]).filter((p) => p.user_id !== meId)));
   }, [meId]);
   const shown = useMemo(() => {
-    const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
     return (people ?? []).filter((p) => !q.trim() || fold(`${p.first_name} ${p.last_name} ${p.club_name ?? ""}`).includes(fold(q.trim())));
   }, [people, q]);
   return (

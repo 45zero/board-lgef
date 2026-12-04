@@ -547,7 +547,7 @@ function MembersTab({ labels, onChanged }: { labels: Record<string, string>; onC
   }, []);
   useEffect(load, [load]);
 
-  const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const shown = (rows ?? []).filter(
     (m) => (!fn || m.functions.includes(fn)) && (!q.trim() || fold(`${m.firstName} ${m.lastName} ${m.clubName ?? ""} ${m.email}`).includes(fold(q.trim())))
   );

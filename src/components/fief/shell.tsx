@@ -134,7 +134,7 @@ function useUpcoming() {
   return events;
 }
 
-const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 // ── Recherche (membres, documents partagés) ───────────────────────────────────────────────────────────
 
