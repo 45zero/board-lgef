@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { fr } from "date-fns/locale";
 import { X, Trash2, MapPin, ChevronDown, Camera, Video, ClipboardCheck, FileText, MessageSquare, Users, Receipt, Wallet, Map as MapIcon, Sprout } from "lucide-react";
+import { EventScriptField } from "@/components/board/calendar/EventScriptField";
 import { ORG_LABELS, ORG_COLORS } from "@/lib/board/tokens";
 import { type CalendarEvent } from "@/lib/board/calendar";
 import { useEventModalState } from "@/hooks/board/useEventModalState";
@@ -350,12 +351,15 @@ export function MobileEventModal({
               </div>
             )}
 
-            <textarea
+            <EventScriptField
+              mobile
               value={m.message}
-              onChange={(e) => m.setMessage(e.target.value)}
-              rows={3}
-              placeholder="Message (optionnel)"
-              className="w-full rounded-btn border border-line px-3 py-2.5 text-sm outline-none"
+              onChange={m.setMessage}
+              title={m.title}
+              org={m.org}
+              location={m.onlineMeeting ? "" : m.location}
+              startISO={m.slot?.startISO ?? null}
+              endISO={m.slot?.endISO ?? null}
             />
 
             {isEditing && (

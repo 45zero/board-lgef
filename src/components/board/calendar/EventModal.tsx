@@ -60,6 +60,7 @@ import {
   RemindersField,
   AttachmentsField,
 } from "@/components/board/calendar/EventTabs";
+import { EventScriptField } from "@/components/board/calendar/EventScriptField";
 
 // Encarts de la fiche : couverture médiatique en bleu, comité directeur en doré (couleur de sa pastille).
 const COVERAGE_ACCENT = ORG_COLORS.pem;
@@ -665,17 +666,15 @@ export function EventModal({
                 </div>
               )}
 
-              <div>
-                <label className="mb-1 block text-[10px] font-mono uppercase tracking-[0.1em] text-ink-4">
-                  Message (optionnel)
-                </label>
-                <textarea
-                  value={m.message}
-                  onChange={(e) => m.setMessage(e.target.value)}
-                  rows={3}
-                  className="w-full rounded-btn border border-line px-3 py-2 text-sm outline-none"
-                />
-              </div>
+              <EventScriptField
+                value={m.message}
+                onChange={m.setMessage}
+                title={m.title}
+                org={m.org}
+                location={m.onlineMeeting ? "" : m.location}
+                startISO={m.slot?.startISO ?? null}
+                endISO={m.slot?.endISO ?? null}
+              />
 
               {/* Plusieurs jours : chacun indique les jours (et heures) où il vient. */}
               {showPlanning && event && (
