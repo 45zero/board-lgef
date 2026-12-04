@@ -384,7 +384,7 @@ export function ExpenseLinesEditor({ target, locked = false, onChanged }: { targ
           {(status === "upload" || status === "scan") && (
             <div className="flex items-center gap-2 rounded-btn bg-sel-bg px-3 py-2 text-xs font-semibold text-link">
               <Loader2 size={13} className="animate-spin" />
-              {status === "upload" ? "Envoi du justificatif…" : "Lecture du justificatif par Claude…"}
+              {status === "upload" ? "Envoi du justificatif…" : "Lecture du justificatif…"}
             </div>
           )}
           {info && (

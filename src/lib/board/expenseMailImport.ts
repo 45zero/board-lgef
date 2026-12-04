@@ -76,7 +76,7 @@ export async function runExpenseMailRule(
   let total = 0;
   let toConvert = 0;
   try {
-    if (!isReceiptOcrConfigured()) throw new Error("Lecture automatique indisponible (clé Claude absente).");
+    if (!isReceiptOcrConfigured()) throw new Error("Lecture automatique indisponible (service non configuré).");
     const account = await getGoogleAccountById(rule.account_id);
     if (!account || account.user_id !== rule.user_id) throw new Error("Compte Google introuvable : reconnectez-le dans Paramètres → Comptes Google.");
 
@@ -160,7 +160,7 @@ async function importAttachment(
 
   try {
     const scan = await readReceipt(await toReceiptInput(buffer, att.ext, att.filename || path.split("/").pop()!));
-    if (!scan) return await drop("error", "Lecture par Claude impossible.");
+    if (!scan) return await drop("error", "Lecture automatique impossible.");
     if (!scan.expenses.length) return await drop("ignored", "Aucune dépense reconnue (pas une facture ?).");
 
     const rank = rule.match_events ? await eventRanker(service, rule.user_id, scan.expenses) : null;

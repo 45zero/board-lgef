@@ -211,7 +211,7 @@ export function ExpenseMailSettings() {
               <h3 className="text-sm font-extrabold text-ink">Factures reçues par e-mail</h3>
             </div>
             <p className="mt-1 text-xs text-ink-3">
-              Les factures (PDF ou photo en pièce jointe) des mails qui correspondent à une règle sont lues par Claude et ajoutées à vos frais, dans le mois
+              Les factures (PDF ou photo en pièce jointe) des mails qui correspondent à une règle sont lues automatiquement et ajoutées à vos frais, dans le mois
               de leur date, comme si vous les aviez déposées vous-même. Vérification toutes les 15 minutes ; seuls les mails reçus après la création de la
               règle sont pris. Vous les déclarez ensuite comme d&rsquo;habitude.
             </p>

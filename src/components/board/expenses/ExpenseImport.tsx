@@ -301,9 +301,9 @@ export function ExpenseImport({
         <div className="min-w-0 flex-1">
           <div className="text-sm font-bold text-ink">Importer des justificatifs</div>
           <div className="hidden text-[11px] text-ink-4 md:block">
-            Glissez tickets, factures ou feuilles de frais (photo, PDF, Excel) : Claude les lit et les rattache à vos événements.
+            Glissez tickets, factures ou feuilles de frais (photo, PDF, Excel) : ils sont lus et rattachés automatiquement à vos événements.
           </div>
-          <div className="text-[11px] text-ink-4 md:hidden">Photographiez un ticket ou joignez un PDF / Excel : Claude le lit et le rattache à vos événements.</div>
+          <div className="text-[11px] text-ink-4 md:hidden">Photographiez un ticket ou joignez un PDF / Excel : il est lu et rattaché automatiquement à vos événements.</div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <ReceiptButtons onFiles={addFiles} />
@@ -358,7 +358,7 @@ export function ExpenseImport({
                 {(d.state === "upload" || d.state === "scan" || d.state === "saving") && (
                   <span className="flex shrink-0 items-center gap-1 text-[11px] font-semibold text-link">
                     <Loader2 size={12} className="animate-spin" />
-                    {d.state === "upload" ? "Envoi…" : d.state === "scan" ? "Lecture par Claude…" : "Ajout…"}
+                    {d.state === "upload" ? "Envoi…" : d.state === "scan" ? "Lecture…" : "Ajout…"}
                   </span>
                 )}
                 <button onClick={() => setDrafts((prev) => prev.filter((x) => x.id !== d.id))} title="Retirer" className="shrink-0 rounded-full p-1 text-ink-4 hover:text-bad">

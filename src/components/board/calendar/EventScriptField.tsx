@@ -100,7 +100,7 @@ export function EventScriptField({
       />
       <div className={`mt-1.5 flex gap-2 ${mobile ? "flex-col items-stretch" : "items-center justify-between"}`}>
         <p className="text-[11px] text-ink-4">
-          Claude en fait un script de tournage : plans, déroulé, questions d&rsquo;interview.
+          Le board en fait un script de tournage : plans, déroulé, questions d&rsquo;interview.
         </p>
         <button
           type="button"

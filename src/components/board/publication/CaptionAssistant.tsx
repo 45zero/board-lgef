@@ -66,7 +66,7 @@ export function CaptionAssistant({
       <div className="flex flex-wrap items-center gap-1.5">
         {busy ? (
           <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-4">
-            <Loader2 size={12} className="animate-spin" /> Claude rédige une proposition…
+            <Loader2 size={12} className="animate-spin" /> Rédaction d'une proposition…
           </span>
         ) : (
           <>
@@ -92,7 +92,7 @@ export function CaptionAssistant({
                 <Undo2 size={12} /> Annuler
               </button>
             )}
-            {fromClaude && <span className="text-[10px] text-ink-4">Proposé par Claude : relisez avant de publier.</span>}
+            {fromClaude && <span className="text-[10px] text-ink-4">Proposition automatique : relisez avant de publier.</span>}
           </>
         )}
       </div>

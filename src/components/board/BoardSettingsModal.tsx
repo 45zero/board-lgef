@@ -217,7 +217,7 @@ function HateAlertsSection({ notif }: { notif: ReturnType<typeof useNotification
       <div className="mb-2 font-mono text-[10px] tracking-[0.1em] text-ink-4 uppercase">Commentaires haineux</div>
       <div className="space-y-3 rounded-btn border border-line p-3">
         <p className="text-xs text-ink-4">
-          Claude analyse les commentaires de vos publications ; les commentaires haineux sont masqués automatiquement et vous
+          Les commentaires de vos publications sont analysés automatiquement ; les commentaires haineux sont masqués et vous
           êtes alerté.
         </p>
         <div className="flex items-center justify-between gap-3">
