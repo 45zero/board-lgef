@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { getMyCalendarConsent, setMyCalendarConsent } from "@/app/actions/calendar-people";
 import { createPortal } from "react-dom";
 import { Sparkles, X, PanelLeft, LayoutGrid, LogOut, Users, Lock, UserRound, Mail, Bell, Network } from "lucide-react";
 import type { BoardPreferences, NavStyle, ContextPanelWidgets } from "@/hooks/board/useBoardPreferences";
@@ -422,6 +423,47 @@ function OrganisationSection() {
   );
 }
 
+/** Calendrier : accord donné (ou non) à sa hiérarchie pour partager son agenda avec d'autres personnes. */
+function CalendarConsentSection() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    getMyCalendarConsent()
+      .then((r) => setOn(unwrap(r)))
+      .catch(() => setOn(false));
+  }, []);
+  const toggle = async () => {
+    if (on === null) return;
+    const next = !on;
+    setOn(next);
+    setError(null);
+    try {
+      unwrap(await setMyCalendarConsent(next));
+    } catch (e) {
+      setOn(!next);
+      setError(e instanceof Error ? e.message : "Enregistrement impossible.");
+    }
+  };
+  return (
+    <div className="mt-5">
+      <div className="mb-2 font-mono text-[10px] tracking-[0.1em] text-ink-4 uppercase">Calendrier</div>
+      <div className="rounded-btn border border-line p-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-ink-2">Ma hiérarchie peut partager mon agenda</div>
+            <div className="text-xs text-ink-4">
+              Votre N+1 (et au-dessus) voit déjà votre agenda. Avec votre accord, il peut aussi le partager avec d&rsquo;autres personnes ; vous êtes prévenu à chaque partage.
+              Vos événements Perso restent toujours privés. Retirer l&rsquo;accord supprime les partages faits par votre hiérarchie.
+            </div>
+          </div>
+          <Toggle on={!!on} onClick={() => void toggle()} />
+        </div>
+        {error && <p className="mt-2 text-xs text-bad">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
 /** Mon profil : photo, nom, adresse, véhicule de service, mot de passe. */
 function MyProfileSection() {
   const [open, setOpen] = useState(false);
@@ -797,6 +839,8 @@ export function BoardSettingsModal({
             ))}
           </div>
         </div>
+
+        <CalendarConsentSection />
 
         <OrganisationSection />
 

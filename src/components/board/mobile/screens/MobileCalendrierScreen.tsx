@@ -23,13 +23,14 @@ import {
 } from "date-fns";
 import { fr } from "date-fns/locale";
 import { useCalendarEvents } from "@/hooks/board/useCalendarEvents";
+import { useCalendarLayers } from "@/hooks/board/useCalendarLayers";
+import { CalendarLayersPanel, PeopleDots, evColor } from "@/components/board/calendar/CalendarLayersPanel";
 import { useSolicitedFilter } from "@/hooks/board/useSolicitedFilter";
 import { passesCoverageFilters, useCoverageFilters } from "@/hooks/board/useCoverageFilters";
 import { useCalendarDefaults, type CalendarView } from "@/hooks/board/useCalendarDefaults";
 import { CoverageGlyph } from "@/components/board/calendar/CoverageGlyph";
 import { PresenceSegments, bannerTitle } from "@/components/board/calendar/PresenceSegments";
-import { isMultiDayEvent, isMyEvent, CALENDAR_ORG_KEYS } from "@/lib/board/calendar";
-import { ORG_COLORS, ORG_LABELS, type OrgKey } from "@/lib/board/tokens";
+import { isMultiDayEvent, isMyEvent } from "@/lib/board/calendar";
 import type { CalendarEvent } from "@/lib/board/calendar";
 import { MobileEventModal } from "@/components/board/mobile/MobileEventModal";
 import { DayDrawer } from "@/components/board/calendar/DayDrawer";
@@ -53,7 +54,6 @@ export function MobileCalendrierScreen() {
   const forecast = useForecast();
   const [anchor, setAnchor] = useState(() => new Date());
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [orgFilter, setOrgFilter] = useState<OrgKey | null>(null);
   const [mineOnly, setMineOnly] = useSolicitedFilter();
   const [coverage, setCoverage] = useCoverageFilters();
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
@@ -87,19 +87,22 @@ export function MobileCalendrierScreen() {
   }, [gridStart, gridEnd]);
 
   const { events, refetch } = useCalendarEvents(gridStart, gridEnd);
+  // Même colonne que sur ordinateur (services, calendriers N-1, agendas partagés), dans le volet des filtres.
+  const layers = useCalendarLayers(gridStart, gridEnd);
+  const { hiddenOrgs } = layers;
 
   const filtered = useMemo(() => {
-    return events.filter((e) => {
-      if (orgFilter && e.org !== orgFilter) return false;
-      if (mineOnly && !isMyEvent(e)) return false;
-      if (!passesCoverageFilters(e, coverage)) return false;
-      return true;
+    const myIds = new Set(events.map((e) => e.id));
+    return layers.withPeople(events).flatMap((e) => {
+      if (!passesCoverageFilters(e, coverage)) return [];
+      if (!(mineOnly && !isMyEvent(e)) && !hiddenOrgs.has(e.org) && myIds.has(e.id)) return [e];
+      if (e.people?.length) return [{ ...e, viaPeople: true }];
+      return [];
     });
-  }, [events, orgFilter, mineOnly, coverage]);
+  }, [events, hiddenOrgs, mineOnly, coverage, layers]);
 
-  // Point rouge sur le bouton des filtres : un filtre qui restreint l'affichage est actif.
-  // Pastille du bouton filtres : catégorie choisie (les bascules sollicité / vidéo / photo sont visibles à côté).
-  const filtersActive = !!orgFilter;
+  // Pastille du bouton filtres : un service masqué ou un agenda d'une autre personne affiché.
+  const filtersActive = hiddenOrgs.size > 0 || layers.shown.size > 0;
 
   const eventsForDay = (day: Date) =>
     filtered.filter((e) => isSameDay(parseISO(e.start), day)).sort((a, b) => a.start.localeCompare(b.start));
@@ -131,11 +134,6 @@ export function MobileCalendrierScreen() {
       });
   };
 
-  const orgCounts = useMemo(() => {
-    const counts: Partial<Record<OrgKey, number>> = {};
-    for (const e of events) counts[e.org] = (counts[e.org] ?? 0) + 1;
-    return counts;
-  }, [events]);
 
   // Panneau de la journée : tout ce qui touche le jour choisi, bandeaux de plusieurs jours compris.
   const dayEvents = useMemo(() => {
@@ -258,34 +256,9 @@ export function MobileCalendrierScreen() {
       </div>
 
       {filtersOpen && (
-        <div className="grid grid-cols-5 gap-1.5 px-3 pb-2 pt-1">
-          {CALENDAR_ORG_KEYS.map((key) => {
-            const active = orgFilter === key;
-            const color = ORG_COLORS[key];
-            return (
-              <button
-                key={key}
-                onClick={() => setOrgFilter((prev) => (prev === key ? null : key))}
-                title={ORG_LABELS[key]}
-                className="relative flex h-[33px] items-center justify-center rounded-btn border-2 text-[13px] font-extrabold"
-                style={{
-                  borderColor: color.base,
-                  background: active ? color.bg : "transparent",
-                  color: color.ink,
-                }}
-              >
-                {ORG_LABELS[key].slice(0, 2).toUpperCase()}
-                {(orgCounts[key] ?? 0) > 0 && (
-                  <span
-                    className="absolute -right-1 -top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full text-[8px] font-bold text-white"
-                    style={{ background: color.base }}
-                  >
-                    {orgCounts[key]}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+        <div className="max-h-[55vh] space-y-3 overflow-y-auto overscroll-contain border-b border-line px-3 pb-3 pt-1">
+          <CalendarLayersPanel layers={layers} />
+          <p className="text-[10px] text-ink-4">Appui long sur « Tous » ou sur un titre : affichage par défaut.</p>
         </div>
       )}
 
@@ -340,12 +313,12 @@ export function MobileCalendrierScreen() {
                           <span
                             key={ev.id}
                             className="flex shrink-0 items-center gap-0.5 overflow-hidden rounded-[4px] pr-0.5"
-                            style={{ background: ORG_COLORS[ev.org].bg, height: 16 }}
+                            style={{ background: evColor(ev).bg, height: 16 }}
                           >
-                            <span className="h-full w-[3px] shrink-0" style={{ background: ORG_COLORS[ev.org].base }} />
+                            <span className="h-full w-[3px] shrink-0" style={{ background: evColor(ev).base }} />
                             <span
                               className="min-w-0 flex-1 truncate text-[8.5px] font-bold leading-none"
-                              style={{ color: ORG_COLORS[ev.org].ink }}
+                              style={{ color: evColor(ev).ink }}
                             >
                               {ev.title}
                             </span>
@@ -360,7 +333,7 @@ export function MobileCalendrierScreen() {
                   {/* Même bandeau que sur ordinateur : mes jours soulignés (avec mes heures), présence
                       souhaitée photo / vidéo / CD le jour voulu, les autres jours estompés. */}
                   {banners.map(({ event: ev, colStart, colEnd }) => {
-                    const color = ORG_COLORS[ev.org];
+                    const color = evColor(ev);
                     const fromBefore = parseISO(ev.start) < startOfDay(week[0]);
                     const toAfter = new Date(parseISO(ev.end).getTime() - 1) >= addDays(startOfDay(week[6]), 1);
                     return (
@@ -416,9 +389,10 @@ export function MobileCalendrierScreen() {
                   {dayEvents.length === 0 && <div className="text-xs text-ink-4">Aucun événement</div>}
                   {dayEvents.map((ev) => (
                     <div key={ev.id} className="flex items-center gap-1.5 text-xs">
-                      <span className="h-2 w-2 rounded-full" style={{ background: ORG_COLORS[ev.org].base }} />
+                      <span className="h-2 w-2 rounded-full" style={{ background: evColor(ev).base }} />
                       <span className="font-mono text-[10px] text-ink-4">{format(parseISO(ev.start), "HH:mm")}</span>
                       <span className="min-w-0 flex-1 truncate font-semibold text-ink-2">{ev.title}</span>
+                      <PeopleDots people={ev.people} />
                       <CoverageGlyph coverage={ev.coverage} published={ev.published} awaitingMe={ev.awaitingMyAnswer} size={11} />
 <DirectorGlyph status={ev.director} size={10} />
                     </div>

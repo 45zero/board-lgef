@@ -26,7 +26,8 @@ import {
 import { fr } from "date-fns/locale";
 import { useCalendarEvents } from "@/hooks/board/useCalendarEvents";
 import { useSolicitedFilter } from "@/hooks/board/useSolicitedFilter";
-import { personTone, useCalendarLayers } from "@/hooks/board/useCalendarLayers";
+import { useCalendarLayers } from "@/hooks/board/useCalendarLayers";
+import { PeopleDots, evColor } from "@/components/board/calendar/CalendarLayersPanel";
 import { passesCoverageFilters, useCoverageFilters } from "@/hooks/board/useCoverageFilters";
 import { useCalendarDefaults, type CalendarView } from "@/hooks/board/useCalendarDefaults";
 import { useAccountScope } from "@/hooks/board/useAccountScope";
@@ -43,7 +44,6 @@ import { EventModal } from "@/components/board/calendar/EventModal";
 import { VoiceEventDialog } from "@/components/board/calendar/VoiceEvent";
 import type { EventDraft } from "@/app/actions/event-dictation";
 import { GoogleEventModal } from "@/components/board/calendar/GoogleEventModal";
-import { ORG_COLORS } from "@/lib/board/tokens";
 import { CalendarSidebar } from "@/components/board/calendar/CalendarSidebar";
 import { StaffEventsMap } from "@/components/board/calendar/StaffEventsMap";
 import { DayDrawer } from "@/components/board/calendar/DayDrawer";
@@ -85,26 +85,6 @@ const VIEW_MODES: { id: ViewMode; label: string }[] = [
 ];
 
 const isoDay = (d: Date) => format(d, "yyyy-MM-dd");
-
-/** Couleur d'un événement : celle de son service, ou de la personne s'il n'est là que grâce à elle. */
-function evColor(ev: CalendarEvent) {
-  return ev.viaPeople && ev.people?.[0] ? personTone(ev.people[0].color) : ORG_COLORS[ev.org];
-}
-
-/** Initiales des personnes affichées (N-1, agendas partagés) présentes sur l'événement, à leur couleur. */
-function PeopleDots({ people }: { people?: CalendarEvent["people"] }) {
-  if (!people?.length) return null;
-  return (
-    <span className="flex shrink-0 items-center -space-x-1" title={people.map((p) => p.name).join(", ")}>
-      {people.slice(0, 3).map((p) => (
-        <span key={p.id} className="flex h-[13px] min-w-[13px] items-center justify-center rounded-full px-[2px] text-[7.5px] font-extrabold leading-none text-white ring-1 ring-card" style={{ background: p.color }}>
-          {p.initials}
-        </span>
-      ))}
-      {people.length > 3 && <span className="pl-1.5 text-[8px] font-bold opacity-70">+{people.length - 3}</span>}
-    </span>
-  );
-}
 
 /** Info-bulle d'un bloc horaire : créneau souhaité (vidéo / photo / CD) et le mien, ce jour-là. */
 function slotLines(ev: CalendarEvent, day: string): string[] {

@@ -72,6 +72,8 @@ function routeOf(n: { type: string; event_id: string | null; data: unknown }, fa
   if (typeof hr === "string" && /^(interview|dossier):[0-9a-f-]{36}$/.test(hr)) return `/?app=effectif&openHr=${hr}`;
   const survey = (n.data as { survey?: unknown } | null)?.survey;
   if (typeof survey === "string" && /^[0-9a-f-]{36}$/.test(survey)) return `/?openSurvey=${survey}`;
+  // Agenda partagé : le calendrier (colonne « Agendas partagés »).
+  if (typeof (n.data as { calendar_share?: unknown } | null)?.calendar_share === "string") return "/?app=calendrier";
   if (fallback !== "event") return fallback;
   const eventId = n.event_id ?? ((n.data as { event_id?: unknown } | null)?.event_id as string | undefined);
   return eventId ? `/?openEvent=${eventId}` : "/";

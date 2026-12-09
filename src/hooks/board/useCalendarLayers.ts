@@ -52,7 +52,9 @@ export function useCalendarLayers(rangeStart: Date, rangeEnd: Date) {
   /* ---------- Services ---------- */
   const [hiddenSession, setHiddenSession] = useState<Set<OrgKey> | null>(null);
   const hiddenOrgs = useMemo(() => hiddenSession ?? new Set(defaults.hiddenServices as OrgKey[]), [hiddenSession, defaults.hiddenServices]);
-  const toggleOrg = (key: OrgKey) => {
+  /** Tout est affiché : un clic n'affiche que celui-ci. Sinon, il s'ajoute ou se retire. */
+  const toggleOrg = (key: OrgKey, all: OrgKey[]) => {
+    if (hiddenOrgs.size === 0) return setHiddenSession(new Set(all.filter((k) => k !== key)));
     const next = new Set(hiddenOrgs);
     if (next.has(key)) next.delete(key);
     else next.add(key);
@@ -72,9 +74,12 @@ export function useCalendarLayers(rangeStart: Date, rangeEnd: Date) {
     const resolve = (def: "all" | string[], list: { id: string }[]) => (def === "all" ? list.map((p) => p.id) : def.filter((id) => list.some((p) => p.id === id)));
     return new Set([...resolve(defaults.reportsDefault, people.reports), ...resolve(defaults.sharedDefault, people.sharedWithMe)]);
   }, [shownSession, people, defaults.reportsDefault, defaults.sharedDefault]);
-  const togglePerson = (id: string) => {
+  /** Tout le groupe est affiché : un clic n'affiche que cette personne (l'autre groupe ne bouge pas). */
+  const togglePerson = (id: string, group: string[]) => {
     const next = new Set(shown);
-    if (next.has(id)) next.delete(id);
+    if (group.length > 1 && group.every((g) => next.has(g))) {
+      for (const g of group) if (g !== id) next.delete(g);
+    } else if (next.has(id)) next.delete(id);
     else next.add(id);
     setShownSession(next);
   };

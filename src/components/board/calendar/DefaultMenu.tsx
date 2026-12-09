@@ -88,3 +88,38 @@ export function DefaultMenu({
     </div>
   );
 }
+
+/* ---------- Appui long (mobile) : même menu que le clic droit ---------- */
+
+const LONG_PRESS_MS = 500;
+const timers = new WeakMap<EventTarget, ReturnType<typeof setTimeout>>();
+let lastLongPress = 0;
+
+/** Gestionnaires tactiles : un appui long ouvre le menu à l'endroit du doigt. */
+export function longPress(openAt: (x: number, y: number) => void) {
+  const clear = (t: EventTarget) => {
+    const id = timers.get(t);
+    if (id) clearTimeout(id);
+    timers.delete(t);
+  };
+  return {
+    onTouchStart: (e: React.TouchEvent) => {
+      const { clientX, clientY } = e.touches[0];
+      const t = e.currentTarget;
+      clear(t);
+      timers.set(
+        t,
+        setTimeout(() => {
+          timers.delete(t);
+          lastLongPress = Date.now();
+          openAt(clientX, clientY);
+        }, LONG_PRESS_MS)
+      );
+    },
+    onTouchMove: (e: React.TouchEvent) => clear(e.currentTarget),
+    onTouchEnd: (e: React.TouchEvent) => clear(e.currentTarget),
+  };
+}
+
+/** Vrai juste après un appui long : le « clic » qui suit le lâcher du doigt est ignoré. */
+export const justLongPressed = () => Date.now() - lastLongPress < 700;

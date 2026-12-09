@@ -79,6 +79,7 @@ function openLink(n: EmailNotification): { label: string; url: string } {
       if (n.eventId) return { label: "Répondre dans la discussion", url: `${site}/?openEvent=${n.eventId}&tab=discussion` };
   }
   if (n.eventId) return { label: "Voir l'événement", url: `${site}/?openEvent=${n.eventId}` };
+  if (typeof n.data?.calendar_share === "string") return { label: "Ouvrir le calendrier", url: `${site}/?app=calendrier` };
   return { label: "Ouvrir le board", url: site };
 }
 

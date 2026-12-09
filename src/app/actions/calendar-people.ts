@@ -16,8 +16,10 @@ import type { EventRow } from "@/lib/board/calendar";
 // (chacun voit les siens avec l'icône « mon agenda » du haut). Lu avec la clé de service, après contrôle.
 
 export type CalendarPerson = { id: string; name: string };
+/** N-1 : `consent` = accepte que sa hiérarchie partage son agenda (Paramètres → Calendrier). */
+export type CalendarReport = CalendarPerson & { consent: boolean };
 export type CalendarPeople = {
-  reports: CalendarPerson[];
+  reports: CalendarReport[];
   sharedWithMe: CalendarPerson[];
   /** Personnes avec qui je partage mon agenda. */
   myShares: CalendarPerson[];
@@ -61,14 +63,18 @@ async function getCalendarPeopleImpl(): Promise<CalendarPeople> {
   ]);
   const reports = [...new Set(team)].filter((id) => id !== userId);
   const reportSet = new Set(reports);
-  const [r, s, m, g] = await Promise.all([
+  const [r, s, m, g, consents] = await Promise.all([
     names(service, reports),
     // Un N-1 qui m'a aussi partagé son agenda reste dans « Calendriers N-1 ».
     names(service, toMe.map((x) => x.owner_id).filter((id) => !reportSet.has(id))),
     names(service, mine.map((x) => x.viewer_id)),
     names(service, chain),
+    reports.length
+      ? loose(service).from("profiles").select("id, calendar_share_by_manager").in("id", reports)
+      : Promise.resolve({ data: [] as { id: string; calendar_share_by_manager: boolean }[] }),
   ]);
-  return { reports: r, sharedWithMe: s, myShares: m, managers: g };
+  const ok = new Set(((consents.data ?? []) as { id: string; calendar_share_by_manager: boolean }[]).filter((c) => c.calendar_share_by_manager).map((c) => c.id));
+  return { reports: r.map((p) => ({ ...p, consent: ok.has(p.id) })), sharedWithMe: s, myShares: m, managers: g };
 }
 
 /** Annuaire du board pour choisir avec qui partager (sans moi). */
@@ -95,7 +101,7 @@ async function setMyCalendarSharesImpl(viewerIds: string[]) {
     if (e) throw new Error(e.message);
   }
   if (add.length) {
-    const { error: e } = await supabase.from("calendar_shares").insert(add.map((viewer_id) => ({ owner_id: userId, viewer_id })));
+    const { error: e } = await supabase.from("calendar_shares").insert(add.map((viewer_id) => ({ owner_id: userId, viewer_id, shared_by: userId })));
     if (e) throw new Error(e.message);
     // Prévenu : « X vous a partagé son agenda ».
     const service = createServiceClient();
@@ -163,6 +169,94 @@ async function getPeopleEventsImpl(userIds: string[], startISO: string, endISO: 
   return { events, byEvent: Object.fromEntries(Object.entries(byEvent).filter(([id]) => kept.has(id))) };
 }
 
+/* ---------- Partage de l'agenda d'un N-1 par sa hiérarchie (avec son accord) ---------- */
+
+/** Mon accord : ma hiérarchie peut-elle partager mon agenda ? */
+async function getMyCalendarConsentImpl(): Promise<boolean> {
+  const { userId, service } = await me();
+  const { data } = await loose(service).from("profiles").select("calendar_share_by_manager").eq("id", userId).single();
+  return !!(data as { calendar_share_by_manager?: boolean } | null)?.calendar_share_by_manager;
+}
+
+/** Donne ou retire mon accord ; retiré : les partages faits par ma hiérarchie sont supprimés. */
+async function setMyCalendarConsentImpl(on: boolean) {
+  const { userId, service } = await me();
+  const { error } = await loose(service).from("profiles").update({ calendar_share_by_manager: on }).eq("id", userId);
+  if (error) throw new Error(error.message);
+  if (!on) {
+    const { error: e } = await loose(service).from("calendar_shares").delete().eq("owner_id", userId).neq("shared_by", userId);
+    if (e) throw new Error(e.message);
+  }
+}
+
+/** Avec qui j'ai partagé l'agenda de ce N-1 (mes partages seulement), et son accord. */
+async function getReportSharesImpl(reportId: string): Promise<{ consent: boolean; viewers: string[]; others: CalendarPerson[] }> {
+  const { userId, service } = await me();
+  const team = await teamOf(service, null, userId);
+  if (!team.includes(reportId)) throw new Error("Cette personne n'est pas dans votre équipe.");
+  const [{ data: prof }, { data: rows }] = await Promise.all([
+    loose(service).from("profiles").select("calendar_share_by_manager").eq("id", reportId).single(),
+    loose(service).from("calendar_shares").select("viewer_id, shared_by").eq("owner_id", reportId),
+  ]);
+  const list = (rows ?? []) as { viewer_id: string; shared_by: string | null }[];
+  return {
+    consent: !!(prof as { calendar_share_by_manager?: boolean } | null)?.calendar_share_by_manager,
+    viewers: list.filter((r) => r.shared_by === userId).map((r) => r.viewer_id),
+    // Partages faits par la personne elle-même ou par quelqu'un d'autre : affichés, pas modifiables ici.
+    others: await names(service, list.filter((r) => r.shared_by !== userId).map((r) => r.viewer_id)),
+  };
+}
+
+/** Remplace mes partages de l'agenda de ce N-1 ; les nouveaux destinataires et le N-1 sont prévenus. */
+async function setReportCalendarSharesImpl(reportId: string, viewerIds: string[]) {
+  const { userId, service } = await me();
+  const team = await teamOf(service, null, userId);
+  if (!team.includes(reportId)) throw new Error("Cette personne n'est pas dans votre équipe.");
+  const { data: prof } = await loose(service).from("profiles").select("calendar_share_by_manager").eq("id", reportId).single();
+  if (!(prof as { calendar_share_by_manager?: boolean } | null)?.calendar_share_by_manager)
+    throw new Error("Cette personne n'a pas donné son accord pour que sa hiérarchie partage son agenda (Paramètres → Calendrier).");
+
+  const wanted = [...new Set(viewerIds)].filter((id) => /^[0-9a-f-]{36}$/.test(id) && id !== reportId && id !== userId);
+  const { data: rows, error } = await loose(service).from("calendar_shares").select("viewer_id, shared_by").eq("owner_id", reportId);
+  if (error) throw new Error(error.message);
+  const list = (rows ?? []) as { viewer_id: string; shared_by: string | null }[];
+  const mine = new Set(list.filter((r) => r.shared_by === userId).map((r) => r.viewer_id));
+  const existing = new Set(list.map((r) => r.viewer_id));
+  const add = wanted.filter((id) => !existing.has(id));
+  const remove = [...mine].filter((id) => !wanted.includes(id));
+  if (remove.length) {
+    const { error: e } = await loose(service).from("calendar_shares").delete().eq("owner_id", reportId).eq("shared_by", userId).in("viewer_id", remove);
+    if (e) throw new Error(e.message);
+  }
+  if (!add.length) return;
+  const { error: e } = await loose(service).from("calendar_shares").insert(add.map((viewer_id) => ({ owner_id: reportId, viewer_id, shared_by: userId })));
+  if (e) throw new Error(e.message);
+
+  // Prévenus (cloche, e-mail et push selon les réglages de chacun) : les destinataires et le N-1.
+  const [meName, ownerName, viewers] = await Promise.all([names(service, [userId]), names(service, [reportId]), names(service, add)]);
+  const who = meName[0]?.name ?? "Votre N+1";
+  const owner = ownerName[0]?.name ?? "un membre de l'équipe";
+  const { error: n } = await service.from("notifications").insert([
+    ...add.map((uid) => ({
+      user_id: uid,
+      type: "event_team_added" as const,
+      title: `${who} vous a partagé l'agenda de ${owner}`,
+      message: "Il apparaît dans le calendrier, colonne de gauche, « Agendas partagés ».",
+      actor_name: who,
+      data: { calendar_share: reportId },
+    })),
+    {
+      user_id: reportId,
+      type: "event_team_added" as const,
+      title: `${who} a partagé votre agenda`,
+      message: `Avec ${viewers.map((v) => v.name).join(", ")}. Vos événements Perso restent privés. Vous pouvez retirer votre accord dans Paramètres → Calendrier.`,
+      actor_name: who,
+      data: { calendar_share: reportId },
+    },
+  ]);
+  if (n) console.error("[setReportCalendarShares.notify]", n.message);
+}
+
 export async function getCalendarPeople() {
   return toResult(() => getCalendarPeopleImpl());
 }
@@ -174,4 +268,16 @@ export async function setMyCalendarShares(viewerIds: string[]) {
 }
 export async function getPeopleEvents(userIds: string[], startISO: string, endISO: string) {
   return toResult(() => getPeopleEventsImpl(userIds, startISO, endISO));
+}
+export async function getMyCalendarConsent() {
+  return toResult(() => getMyCalendarConsentImpl());
+}
+export async function setMyCalendarConsent(on: boolean) {
+  return toResult(() => setMyCalendarConsentImpl(on));
+}
+export async function getReportShares(reportId: string) {
+  return toResult(() => getReportSharesImpl(reportId));
+}
+export async function setReportCalendarShares(reportId: string, viewerIds: string[]) {
+  return toResult(() => setReportCalendarSharesImpl(reportId, viewerIds));
 }
