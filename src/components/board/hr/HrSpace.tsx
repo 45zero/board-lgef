@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { BellRing, ChevronRight, FileText, Loader2, PenLine, Search, Users, X } from "lucide-react";
+import { BellRing, ChevronRight, FileText, LayoutGrid, List, Loader2, PenLine, Rows3, Search, Users, X } from "lucide-react";
 import { getHrHome, listHrPeople, listRhPeople } from "@/app/actions/hr";
 import { unwrap } from "@/lib/board/actionResult";
 import { clearOpenHrParam, readOpenHrParam } from "@/lib/board/deepLink";
@@ -17,6 +17,22 @@ import { PersonAvatar, StatusPill, kicker } from "@/components/board/hr/ui";
 
 type Tab = "moi" | "equipe" | "enquetes" | "couts";
 type Filter = "all" | "annual" | "sign" | "pro";
+type View = "list" | "cards" | "groups";
+
+const VIEW_KEY = "lgef-board:effectif-view";
+const VIEWS: { id: View; label: string; icon: typeof List }[] = [
+  { id: "list", label: "Liste", icon: List },
+  { id: "groups", label: "Par service", icon: Rows3 },
+  { id: "cards", label: "Cartes", icon: LayoutGrid },
+];
+const readView = (): View => {
+  try {
+    const v = localStorage.getItem(VIEW_KEY);
+    return v === "cards" || v === "groups" ? v : "list";
+  } catch {
+    return "list";
+  }
+};
 
 export function HrSpace({ costs }: { costs: ReactNode }) {
   const [home, setHome] = useState<HrHome | null>(null);
@@ -30,6 +46,19 @@ export function HrSpace({ costs }: { costs: ReactNode }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [rh, setRh] = useState<string[] | null>(null);
+  const [view, setView] = useState<View>("list");
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- préférence lue après le montage (pas de localStorage côté serveur)
+    setView(readView());
+  }, []);
+  const chooseView = (v: View) => {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // stockage indisponible : le choix vaut pour cette visite
+    }
+  };
   const [now] = useState(() => Date.now());
 
   const loadHome = useCallback(async () => {
@@ -169,6 +198,20 @@ export function HrSpace({ costs }: { costs: ReactNode }) {
                 <h1 className="mt-1 text-[28px] font-extrabold leading-tight text-ink">{scope === "all" ? "Tout l'effectif" : home.me.hasReports ? "Mes N-1" : "Effectif"}</h1>
                 <p className="mt-1 text-sm text-ink-3">{people ? `${people.length} personne${people.length > 1 ? "s" : ""}` : "…"} · cliquez sur une personne pour ouvrir son dossier</p>
               </div>
+              <div className="flex rounded-btn border border-line bg-panel p-0.5" role="group" aria-label="Affichage">
+                {VIEWS.map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    onClick={() => chooseView(id)}
+                    title={label}
+                    aria-pressed={view === id}
+                    className={`flex items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 text-xs font-semibold ${view === id ? "bg-navy text-white" : "text-ink-3 hover:text-ink"}`}
+                  >
+                    <Icon size={13} />
+                    <span className="hidden sm:inline">{label}</span>
+                  </button>
+                ))}
+              </div>
               <div className="flex w-[240px] items-center gap-2 rounded-btn border border-line bg-panel px-3 py-2">
                 <Search size={14} className="text-ink-4" />
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher…" className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" />
@@ -230,12 +273,25 @@ export function HrSpace({ costs }: { costs: ReactNode }) {
                 </div>
               ) : shown.length === 0 ? (
                 <p className="py-16 text-center text-sm text-ink-4">Personne ne correspond à ce filtre. 🎉</p>
-              ) : (
+              ) : view === "cards" ? (
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                   {shown.map((p) => (
                     <PersonCard key={p.id} p={p} year={year} now={now} onOpen={() => setSelected(p.id)} />
                   ))}
                 </div>
+              ) : view === "groups" ? (
+                <div className="flex flex-col gap-5">
+                  {groupByService(shown).map(([service, list]) => (
+                    <div key={service}>
+                      <p className="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-ink-4">
+                        {service} · {list.length}
+                      </p>
+                      <PeopleList people={list} year={year} now={now} onOpen={setSelected} />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <PeopleList people={shown} year={year} now={now} onOpen={setSelected} />
               )}
             </div>
           </section>
@@ -247,10 +303,113 @@ export function HrSpace({ costs }: { costs: ReactNode }) {
   );
 }
 
-function PersonCard({ p, year, now, onOpen }: { p: HrPersonCard; year: number; now: number; onOpen: () => void }) {
+function groupByService(people: HrPersonCard[]): [string, HrPersonCard[]][] {
+  const by = new Map<string, HrPersonCard[]>();
+  for (const p of people) {
+    const k = p.direction?.trim() || "Sans service";
+    by.set(k, [...(by.get(k) ?? []), p]);
+  }
+  return [...by.entries()].sort(([a], [b]) => (a === "Sans service" ? 1 : b === "Sans service" ? -1 : a.localeCompare(b, "fr")));
+}
+
+function AnnualStatus({ p, year }: { p: HrPersonCard; year: number }) {
+  const annualThisYear = p.lastAnnual?.year === year ? p.lastAnnual : null;
+  return annualThisYear ? <StatusPill status={annualThisYear.status} /> : <span className="text-[11px] font-bold text-warn">À faire</span>;
+}
+
+function ProStatus({ p, now }: { p: HrPersonCard; now: number }) {
   const due = proDue(p.lastProDone);
   const proLate = p.employee && !p.proInProgress && due !== null && due.getTime() < now;
-  const annualThisYear = p.lastAnnual?.year === year ? p.lastAnnual : null;
+  if (p.proInProgress) return <StatusPill status={p.proInProgress} />;
+  if (proLate || !due) return <span className="text-[11px] font-bold text-bad">{due ? "En retard" : "À planifier"}</span>;
+  return <span className="text-[11px] font-bold text-good">À jour · {due.getFullYear()}</span>;
+}
+
+/** Nombre de documents et, pour les RH, les fiches de paie de l'année mois par mois. */
+function DocsInfo({ p, year }: { p: HrPersonCard; year: number }) {
+  return (
+    <span className="flex items-center gap-3 text-[11px] text-ink-4">
+      <span className="flex items-center gap-1 whitespace-nowrap">
+        <FileText size={12} /> {p.documents} document{p.documents > 1 ? "s" : ""}
+      </span>
+      {p.payMonths && (
+        <span className="flex items-center gap-[3px]" title={`Fiches de paie ${year}`}>
+          {Array.from({ length: 12 }, (_, i) => (
+            <span key={i} className={`h-2.5 w-1 rounded-full ${p.payMonths!.includes(i + 1) ? "bg-good" : "bg-line-strong"}`} />
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+const LIST_COLS = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,2fr)_110px_120px_minmax(0,1.3fr)_minmax(0,1fr)_16px]";
+
+function PeopleList({ people, year, now, onOpen }: { people: HrPersonCard[]; year: number; now: number; onOpen: (id: string) => void }) {
+  return (
+    <div className="overflow-hidden rounded-card border border-line bg-card">
+      <div className={`hidden ${LIST_COLS} items-center gap-4 border-b border-line bg-panel px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-ink-4 md:grid`}>
+        <span>Personne</span>
+        <span>🎯 Annuel {year}</span>
+        <span>🧭 Pro</span>
+        <span>Documents</span>
+        <span>N+1</span>
+        <span />
+      </div>
+      {people.map((p) => (
+        <button
+          key={p.id}
+          onClick={() => onOpen(p.id)}
+          className={`group grid w-full ${LIST_COLS} items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2.5 text-left transition-colors last:border-b-0 hover:bg-panel`}
+        >
+          <span className="flex min-w-0 items-center gap-3">
+            <PersonAvatar id={p.id} name={p.name} url={p.avatarUrl} size={34} />
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5">
+                <span className="truncate text-[14px] font-bold text-ink">{p.name}</span>
+                {(p.lastAnnual?.status === "manager" || p.proInProgress === "manager") && <BellRing size={12} className="shrink-0 text-link" />}
+              </span>
+              <span className="block truncate text-[12px] text-ink-3">{p.jobTitle || p.direction || p.email || "—"}</span>
+            </span>
+          </span>
+          {p.employee ? (
+            <>
+              <span className="hidden md:block">
+                <AnnualStatus p={p} year={year} />
+              </span>
+              <span className="hidden md:block">
+                <ProStatus p={p} now={now} />
+              </span>
+            </>
+          ) : (
+            <span className="hidden text-[11px] text-ink-4 md:col-span-2 md:block">Pas salarié : documents seulement</span>
+          )}
+          <span className="hidden md:block">
+            <DocsInfo p={p} year={year} />
+          </span>
+          <span className="hidden truncate text-[12px] text-ink-3 md:block">{p.managerName ?? "—"}</span>
+          <ChevronRight size={16} className="shrink-0 justify-self-end text-ink-4 transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
+          {/* Mobile : statuts sous le nom */}
+          <span className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 pl-[46px] md:hidden">
+            {p.employee && (
+              <>
+                <span className="flex items-center gap-1 text-[11px] text-ink-4">
+                  🎯 <AnnualStatus p={p} year={year} />
+                </span>
+                <span className="flex items-center gap-1 text-[11px] text-ink-4">
+                  🧭 <ProStatus p={p} now={now} />
+                </span>
+              </>
+            )}
+            <DocsInfo p={p} year={year} />
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function PersonCard({ p, year, now, onOpen }: { p: HrPersonCard; year: number; now: number; onOpen: () => void }) {
   return (
     <button
       onClick={onOpen}
@@ -269,18 +428,14 @@ function PersonCard({ p, year, now, onOpen }: { p: HrPersonCard; year: number; n
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-btn bg-panel px-2.5 py-2">
             <p className="text-[9px] font-bold uppercase tracking-wider text-ink-4">🎯 Annuel {year}</p>
-            <div className="mt-1">{annualThisYear ? <StatusPill status={annualThisYear.status} /> : <span className="text-[11px] font-bold text-warn">À faire</span>}</div>
+            <div className="mt-1">
+              <AnnualStatus p={p} year={year} />
+            </div>
           </div>
           <div className="rounded-btn bg-panel px-2.5 py-2">
             <p className="text-[9px] font-bold uppercase tracking-wider text-ink-4">🧭 Pro</p>
             <div className="mt-1">
-              {p.proInProgress ? (
-                <StatusPill status={p.proInProgress} />
-              ) : proLate || !due ? (
-                <span className="text-[11px] font-bold text-bad">{due ? "En retard" : "À planifier"}</span>
-              ) : (
-                <span className="text-[11px] font-bold text-good">À jour · {due.getFullYear()}</span>
-              )}
+              <ProStatus p={p} now={now} />
             </div>
           </div>
         </div>
@@ -289,16 +444,7 @@ function PersonCard({ p, year, now, onOpen }: { p: HrPersonCard; year: number; n
       )}
 
       <div className="flex items-center gap-3 text-[11px] text-ink-4">
-        <span className="flex items-center gap-1">
-          <FileText size={12} /> {p.documents} document{p.documents > 1 ? "s" : ""}
-        </span>
-        {p.payMonths && (
-          <span className="flex items-center gap-[3px]" title={`Fiches de paie ${year}`}>
-            {Array.from({ length: 12 }, (_, i) => (
-              <span key={i} className={`h-2.5 w-1 rounded-full ${p.payMonths!.includes(i + 1) ? "bg-good" : "bg-line-strong"}`} />
-            ))}
-          </span>
-        )}
+        <DocsInfo p={p} year={year} />
         {(p.lastAnnual?.status === "manager" || p.proInProgress === "manager") && <BellRing size={12} className="text-link" />}
         {p.managerName && <span className="ml-auto truncate">N+1 : {p.managerName}</span>}
       </div>
