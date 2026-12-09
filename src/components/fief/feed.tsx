@@ -728,7 +728,7 @@ function Comments({
           rows={1}
           maxLength={2000}
           placeholder="Écrire un commentaire…"
-          className="min-h-[40px] flex-1 resize-none rounded-2xl border border-f-border px-3.5 py-2 text-sm outline-none focus:border-f-accent"
+          className="min-h-[40px] w-full resize-none rounded-2xl border border-f-border px-3.5 py-2 text-sm outline-none focus:border-f-accent"
         />
         <button onClick={() => void send()} disabled={busy || !body.trim()} aria-label="Envoyer" className="rounded-full bg-f-accent p-2.5 text-white disabled:opacity-50">
           <Send size={16} />

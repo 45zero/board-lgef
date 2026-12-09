@@ -65,7 +65,7 @@ export const MentionTextarea = forwardRef<HTMLTextAreaElement, Props>(function M
   };
 
   return (
-    <div className="relative w-full">
+    <div className="relative w-full min-w-0">
       <textarea
         {...rest}
         ref={area}
