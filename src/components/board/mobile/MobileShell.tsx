@@ -11,6 +11,7 @@ import { AccueilScreen } from "@/components/board/screens/AccueilScreen";
 import { WeekendScreen } from "@/components/board/screens/WeekendScreen";
 import { TeamScreen } from "@/components/board/screens/TeamScreen";
 import { TransferScreen } from "@/components/board/screens/TransferScreen";
+import { FiefScreen } from "@/components/board/screens/FiefScreen";
 import { MobileModulesMenu } from "@/components/board/mobile/MobileModulesMenu";
 import { MobileSettingsSheet, useCenterAction } from "@/components/board/mobile/MobileSettingsSheet";
 import { readAppParam } from "@/lib/board/deepLink";
@@ -26,10 +27,11 @@ const TITLES: Record<MobileTab, { title: string; kicker: string }> = {
   weekend: { title: "Week-end", kicker: "MATCHS & COUVERTURE" },
   team: { title: "Espace Team", kicker: "CARTES & TABLEAUX" },
   transfer: { title: "Transferts", kicker: "LGEF TRANSFER" },
+  fief: { title: "FIEF", kicker: "RÉSEAU FÉMININ" },
 };
 
 /** Lien direct (/?app=…) → écran mobile. */
-const LINKED_TABS: Record<string, MobileTab> = { accueil: "accueil", mails: "mails", weekend: "weekend", trello: "team", transfer: "transfer" };
+const LINKED_TABS: Record<string, MobileTab> = { accueil: "accueil", mails: "mails", weekend: "weekend", trello: "team", transfer: "transfer", fief: "fief" };
 
 /** Coque mobile — même app Next.js, bascule vers cette coque sous ~768px (voir useIsMobile). */
 export function MobileShell() {
@@ -127,6 +129,11 @@ export function MobileShell() {
         {tab === "transfer" && (
           <div className="h-full overflow-y-auto px-3 pb-20 pt-3">
             <TransferScreen />
+          </div>
+        )}
+        {tab === "fief" && (
+          <div className="h-full overflow-y-auto px-2 pb-20 pt-2">
+            <FiefScreen />
           </div>
         )}
         {modulesOpen && tab !== "mails" && (

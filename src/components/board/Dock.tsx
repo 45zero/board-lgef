@@ -26,9 +26,9 @@ import {
   Wallet,
   Camera,
   Send,
-  Sprout,
   Trophy,
 } from "lucide-react";
+import { FiefBrandIcon } from "@/components/board/FiefBrandIcon";
 
 const ICONS: Record<string, ComponentType<{ size?: number; className?: string }>> = {
   accueil: Home,
@@ -49,7 +49,7 @@ const ICONS: Record<string, ComponentType<{ size?: number; className?: string }>
   communication: Volume2,
   inscription: ClipboardCheck,
   cartographie: MapIcon,
-  fief: Sprout,
+  fief: FiefBrandIcon,
   tournois: Trophy,
   effectif: Wallet,
 };

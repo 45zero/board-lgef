@@ -11,7 +11,7 @@ import {
 } from "@/components/board/calendar/EventPlanningTab";
 import { CoverageHeaderBadges, EventCoveragePanels } from "@/components/board/calendar/EventCoveragePanels";
 import { eventDays } from "@/lib/board/presence";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { format, parseISO } from "date-fns";
 import { fr } from "date-fns/locale";
 import {
@@ -27,9 +27,9 @@ import {
   Receipt,
   Wallet,
   Map as MapIcon,
-  Sprout,
   CalendarRange,
 } from "lucide-react";
+import { FiefBrandIcon } from "@/components/board/FiefBrandIcon";
 import { ORG_LABELS, ORG_COLORS } from "@/lib/board/tokens";
 import { isMultiDayEvent, type CalendarEvent } from "@/lib/board/calendar";
 import { useEventModalState } from "@/hooks/board/useEventModalState";
@@ -71,7 +71,7 @@ type Tab =
   | "fief";
 
 // Onglets en icônes (le nom en info-bulle et pour les lecteurs d'écran).
-const TABS: { id: Tab; label: string; icon: typeof FileText }[] = [
+const TABS: { id: Tab; label: string; icon: ComponentType<{ size?: number }> }[] = [
   { id: "details", label: "Détails", icon: FileText },
   {
     id: "planning",
@@ -83,7 +83,7 @@ const TABS: { id: Tab; label: string; icon: typeof FileText }[] = [
   { id: "frais", label: "Mes frais", icon: Receipt },
   { id: "gestion", label: "Gestion frais", icon: Wallet },
   { id: "carte", label: "Carte", icon: MapIcon },
-  { id: "fief", label: "FIEF — Visible sur FIEF", icon: Sprout },
+  { id: "fief", label: "FIEF — Visible sur FIEF", icon: FiefBrandIcon },
 ];
 
 export function EventModal({

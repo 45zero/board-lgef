@@ -3,6 +3,7 @@
 import { Calendar, Home, Kanban, Camera, Send, Receipt, Megaphone } from "lucide-react";
 import type { ComponentType } from "react";
 import { MailBrandIcon } from "@/components/board/mail/MailBrandIcon";
+import { FiefBrandIcon } from "@/components/board/FiefBrandIcon";
 import type { MobileTab } from "@/components/board/mobile/MobileBottomNav";
 import { canShowModule, useVisibleModules } from "@/hooks/board/useVisibleModules";
 import { useAppLabel } from "@/hooks/board/useFraisFlavor";
@@ -17,6 +18,7 @@ const ITEMS: { id: Target; module: string; label: string; icon: ComponentType<{ 
   { id: "team", module: "trello", label: "Espace Team", icon: Kanban },
   { id: "weekend", module: "weekend", label: "Week-end", icon: Camera },
   { id: "transfer", module: "transfer", label: "Transferts", icon: Send },
+  { id: "fief", module: "fief", label: "FIEF", icon: FiefBrandIcon },
   { id: "frais", module: "frais", label: "Frais", icon: Receipt },
   { id: "audiovisuel", module: "audiovisuel", label: "Publication réseaux", icon: Megaphone },
 ];

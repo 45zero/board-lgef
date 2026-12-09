@@ -4,13 +4,14 @@ import { useRef, useState } from "react";
 import { Calendar, Home, Kanban, Camera, Send } from "lucide-react";
 import type { ComponentType } from "react";
 import { MailBrandIcon } from "@/components/board/mail/MailBrandIcon";
+import { FiefBrandIcon } from "@/components/board/FiefBrandIcon";
 import { CENTER_ACTIONS, type CenterAction } from "@/components/board/mobile/MobileSettingsSheet";
 import { useAppBadges, type AppBadge } from "@/hooks/board/useAppBadges";
 import { AppBadgePills } from "@/components/board/AppBadgePills";
 import { canShowModule, useVisibleModules } from "@/hooks/board/useVisibleModules";
 
 /** Écrans de la coque mobile (Week-end et Transferts s'ouvrent depuis le menu de l'en-tête). */
-export type MobileTab = "calendrier" | "accueil" | "mails" | "weekend" | "team" | "transfer";
+export type MobileTab = "calendrier" | "accueil" | "mails" | "weekend" | "team" | "transfer" | "fief";
 
 /** `module` : identifiant du module (droits d'accès, pastilles), ex. « trello » pour l'Espace Team. */
 export type NavSlotDef = { id: MobileTab; module: string; label: string; icon: ComponentType<{ size?: number; strokeWidth?: number; className?: string }> };
@@ -21,6 +22,7 @@ export const NAV_SLOTS: NavSlotDef[] = [
   { id: "team", module: "trello", label: "Team", icon: Kanban },
   { id: "weekend", module: "weekend", label: "Week-end", icon: Camera },
   { id: "transfer", module: "transfer", label: "Transferts", icon: Send },
+  { id: "fief", module: "fief", label: "FIEF", icon: FiefBrandIcon },
 ];
 
 const START_KEY = "lgef-board:mobile-start-tab";

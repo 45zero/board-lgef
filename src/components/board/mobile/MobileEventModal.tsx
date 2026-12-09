@@ -4,10 +4,11 @@ import { EventCrewBar } from "@/components/board/calendar/EventCrewBar";
 import { EventWeather } from "@/components/board/calendar/DayWeather";
 import { isMultiDayEvent } from "@/lib/board/calendar";
 import { MyPresenceBadge } from "@/components/board/calendar/EventPlanningTab";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { format, parseISO } from "date-fns";
 import { fr } from "date-fns/locale";
-import { X, Trash2, MapPin, ChevronDown, Video, ClipboardCheck, FileText, MessageSquare, Users, Receipt, Wallet, Map as MapIcon, Sprout } from "lucide-react";
+import { X, Trash2, MapPin, ChevronDown, Video, ClipboardCheck, FileText, MessageSquare, Users, Receipt, Wallet, Map as MapIcon } from "lucide-react";
+import { FiefBrandIcon } from "@/components/board/FiefBrandIcon";
 import { EventScriptField } from "@/components/board/calendar/EventScriptField";
 import { CoverageHeaderBadges, EventCoveragePanels } from "@/components/board/calendar/EventCoveragePanels";
 import { eventDays } from "@/lib/board/presence";
@@ -37,14 +38,14 @@ import {
 type Tab = "details" | "discussion" | "equipe" | "frais" | "gestion" | "carte" | "fief";
 
 // Onglets en icônes (le nom en info-bulle et pour les lecteurs d'écran).
-const TABS: { id: Tab; label: string; icon: typeof FileText }[] = [
+const TABS: { id: Tab; label: string; icon: ComponentType<{ size?: number }> }[] = [
   { id: "details", label: "Détails", icon: FileText },
   { id: "discussion", label: "Discussion", icon: MessageSquare },
   { id: "equipe", label: "Équipe", icon: Users },
   { id: "frais", label: "Mes frais", icon: Receipt },
   { id: "gestion", label: "Gestion frais", icon: Wallet },
   { id: "carte", label: "Carte", icon: MapIcon },
-  { id: "fief", label: "FIEF", icon: Sprout },
+  { id: "fief", label: "FIEF", icon: FiefBrandIcon },
 ];
 
 export function MobileEventModal({

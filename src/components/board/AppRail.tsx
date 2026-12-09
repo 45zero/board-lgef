@@ -28,9 +28,9 @@ import {
   Camera,
   EyeOff,
   Send,
-  Sprout,
   Trophy,
 } from "lucide-react";
+import { FiefBrandIcon } from "@/components/board/FiefBrandIcon";
 import { useAppLabel } from "@/hooks/board/useFraisFlavor";
 import { BOARD_APPS } from "@/lib/board/tokens";
 import { MailBrandIcon } from "@/components/board/mail/MailBrandIcon";
@@ -59,7 +59,7 @@ const APP_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   administration: ShieldCheck,
   inscription: ClipboardCheck,
   cartographie: MapIcon,
-  fief: Sprout,
+  fief: FiefBrandIcon,
   tournois: Trophy,
 };
 
