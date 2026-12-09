@@ -507,6 +507,7 @@ export type Database = {
           functions: string[]
           bio: string | null
           avatar_path: string | null
+          cover_path: string | null
           show_phone: boolean
           status: "active" | "suspended" | "left"
           status_reason: string | null
@@ -528,6 +529,7 @@ export type Database = {
           functions?: string[]
           bio?: string | null
           avatar_path?: string | null
+          cover_path?: string | null
           show_phone?: boolean
           status?: "active" | "suspended" | "left"
           status_reason?: string | null
@@ -542,6 +544,7 @@ export type Database = {
           functions?: string[]
           bio?: string | null
           avatar_path?: string | null
+          cover_path?: string | null
           show_phone?: boolean
           status?: "active" | "suspended" | "left"
           status_reason?: string | null

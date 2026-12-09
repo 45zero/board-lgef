@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Bell, CalendarDays, FileText, Heart, Home, LogOut, Maximize2, MessageCircle, Minus, Monitor, Moon, PlusSquare, Search, Settings, Sun, X } from "lucide-react";
-import { ChatThread } from "@/components/fief/chat";
+import { Bell, CalendarDays, FileText, Heart, Home, LogOut, Maximize2, MessageCircle, Minus, Monitor, Moon, Plus, PlusSquare, Search, Settings, Sun, X } from "lucide-react";
+import { ChatThread, PeoplePicker } from "@/components/fief/chat";
 import { useAuth } from "@/contexts/AuthContext";
 import { createClient } from "@/lib/supabase/client";
-import { Avatar } from "@/components/fief/feed";
+import { Avatar, type FeedAuthor } from "@/components/fief/feed";
 import { NotificationsList, useFiefUnread } from "@/components/fief/notifications";
 import { useDirectory } from "@/components/fief/directory";
 export { loadDirectory, useDirectory, type DirectoryEntry } from "@/components/fief/directory";
@@ -233,22 +233,21 @@ function useCurrentPath() {
   return usePathname().replace(/^\/fief/, "") || "/";
 }
 
-/** Onglets Fil d'actu · Documents (barre du haut, et sous l'en-tête sur mobile). */
-function FeedDocTabs({ className = "" }: { className?: string }) {
+/** Onglets Fil d'actu · Documents · Calendrier sous l'en-tête mobile : icônes, comme la barre du haut sur ordinateur. */
+function MobileIconTabs() {
   const href = useFiefHref();
   const current = useCurrentPath();
-  const tabs = [
-    { path: "/", label: "Fil d'actu" },
-    { path: "/documents", label: "Documents" },
-  ];
   return (
-    <nav className={`flex items-center gap-6 ${className}`}>
-      {tabs.map((t) => (
-        <Link key={t.path} href={href(t.path)} className={`relative py-1 text-[15px] font-bold transition ${current === t.path ? "text-f-text" : "text-f-faint hover:text-f-muted"}`}>
-          {t.label}
-          {current === t.path && <span className="absolute -bottom-2 left-0 right-0 h-[2px] rounded-full bg-f-text lg:-bottom-[13px]" />}
-        </Link>
-      ))}
+    <nav className="grid grid-cols-3">
+      {ICON_TABS.map((t) => {
+        const active = current === t.path;
+        return (
+          <Link key={t.path} href={href(t.path)} title={t.label} aria-label={t.label} className="relative flex h-11 items-center justify-center">
+            <t.icon size={24} strokeWidth={active ? 2.4 : 1.9} className={active ? "text-f-accent" : "text-f-muted"} />
+            {active && <span className="absolute inset-x-6 bottom-0 h-[3px] rounded-t-full bg-f-accent" />}
+          </Link>
+        );
+      })}
     </nav>
   );
 }
@@ -513,7 +512,47 @@ function ChatDock({
   const href = useFiefHref();
   const current = useCurrentPath();
   const [active, setActive] = useState<ConversationLite | null>(null);
+  // Nouveau message : « + » à côté de « Discussions » → choix de la destinataire → fenêtre de chat.
+  const [picking, setPicking] = useState(false);
+  const [draft, setDraft] = useState<FeedAuthor | null>(null);
   if (current === "/messages") return null;
+
+  const startWith = (person: FeedAuthor) => {
+    setPicking(false);
+    const existing = convs.find((c) => c.other.id === person.id);
+    if (existing) setActive(existing);
+    else setDraft(person);
+  };
+
+  if (draft && !active)
+    return (
+      <div className="fixed bottom-0 right-6 z-40 hidden h-[480px] w-[340px] flex-col overflow-hidden rounded-t-2xl border border-f-border bg-f-surface shadow-2xl lg:flex">
+        <ChatThread
+          key={`to-${draft.id}`}
+          compact
+          meId={me.userId}
+          conversation={null}
+          draftTo={draft}
+          onSent={(conversationId) => {
+            setActive({ id: conversationId, other: draft, unread: 0, last_body: null, last_at: new Date().toISOString(), last_mine: true });
+            setDraft(null);
+            onChanged();
+          }}
+          header={
+            <div className="flex items-center gap-2.5 border-b border-f-border px-3 py-2 shadow-sm">
+              <Avatar author={draft} size={32} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[11px] text-f-muted">Nouveau message à</span>
+                <span className="block truncate text-sm font-bold">{draft.name}</span>
+              </span>
+              <button onClick={() => setDraft(null)} aria-label="Fermer" className="rounded-full p-1.5 text-f-accent hover:bg-f-subtle">
+                <X size={18} />
+              </button>
+            </div>
+          }
+        />
+      </div>
+    );
 
   if (active)
     return (
@@ -560,17 +599,22 @@ function ChatDock({
         <div className="flex max-h-[min(520px,calc(100dvh-10rem))] w-[340px] flex-col overflow-hidden rounded-2xl border border-f-border bg-f-surface shadow-2xl">
           <div className="flex items-center justify-between px-4 pb-2 pt-3">
             <p className="text-xl font-extrabold">Discussions</p>
-            <Link href={href("/messages")} title="Ouvrir Messages" aria-label="Ouvrir Messages" className="rounded-full p-2 hover:bg-f-subtle">
-              <Maximize2 size={16} />
-            </Link>
+            <div className="flex items-center gap-1">
+              <button onClick={() => setPicking(true)} title="Nouveau message" aria-label="Nouveau message" className="rounded-full p-2 hover:bg-f-subtle">
+                <Plus size={18} />
+              </button>
+              <Link href={href("/messages")} title="Ouvrir Messages" aria-label="Ouvrir Messages" className="rounded-full p-2 hover:bg-f-subtle">
+                <Maximize2 size={16} />
+              </Link>
+            </div>
           </div>
           <div className="flex-1 overflow-y-auto px-2 pb-2">
             {convs.length === 0 && (
               <p className="px-2 py-6 text-center text-sm text-f-muted">
                 Aucune discussion.{" "}
-                <Link href={href("/messages")} className="font-semibold text-f-link hover:underline">
+                <button onClick={() => setPicking(true)} className="font-semibold text-f-link hover:underline">
                   Écrire à une membre
-                </Link>
+                </button>
               </p>
             )}
             {convs.map((c) => (
@@ -589,6 +633,7 @@ function ChatDock({
           </div>
         </div>
       )}
+      {picking && <PeoplePicker meId={me.userId} onPick={startWith} onClose={() => setPicking(false)} />}
       <button
         onClick={() => setPanel(!panel)}
         className="flex items-center gap-3 rounded-full border border-f-border bg-f-surface py-2.5 pl-5 pr-3 shadow-2xl transition hover:-translate-y-0.5"
@@ -613,7 +658,7 @@ function ChatDock({
 function MobileHeader({ unreadNotifs }: { unreadNotifs: number }) {
   const href = useFiefHref();
   const current = useCurrentPath();
-  const showTabs = current === "/" || current === "/documents";
+  const showTabs = ICON_TABS.some((t) => t.path === current);
   return (
     <header className="sticky top-0 z-30 border-b border-f-border bg-f-surface/95 pt-[env(safe-area-inset-top)] backdrop-blur-md lg:hidden">
       <div className="flex h-14 items-center gap-2 px-4">
@@ -626,7 +671,7 @@ function MobileHeader({ unreadNotifs }: { unreadNotifs: number }) {
           <Badge n={unreadNotifs} />
         </Link>
       </div>
-      {showTabs && <FeedDocTabs className="px-4 pb-2.5" />}
+      {showTabs && <MobileIconTabs />}
     </header>
   );
 }

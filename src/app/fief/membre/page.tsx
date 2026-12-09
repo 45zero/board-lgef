@@ -6,13 +6,15 @@ import { useSearchParams } from "next/navigation";
 import { CalendarDays, MessageCircle, Phone, Settings } from "lucide-react";
 import { useFiefHref, type FiefMe } from "@/components/fief/ui";
 import { MemberGate } from "@/components/fief/shell";
-import { Avatar, Feed } from "@/components/fief/feed";
+import { Avatar, Feed, bumpAvatarVersion } from "@/components/fief/feed";
+import { PhotoPlusButton } from "@/components/fief/photos";
+import { createClient } from "@/lib/supabase/client";
 import { loadDirectory, useFiefFunctions, type DirectoryEntry } from "@/components/fief/directory";
 
 // Page d'une membre (?u=<id>, sans paramètre : la mienne) : photo, nom, club, fonctions, présentation
 // et toutes ses publications visibles par la personne connectée (fief_feed p_author). Sur ma page,
 // « Gérer mon profil » en haut à droite ouvre les réglages (/profil) ; sur celle d'une autre,
-// « Message ».
+// « Message ». Sur ma page, un « + » sur la couverture et sur la photo pour les importer ou les changer.
 
 export default function FiefMemberPage() {
   return (
@@ -33,6 +35,28 @@ function MemberPage({ me }: { me: FiefMe }) {
   const mine = userId === me.userId;
   const functions = useFiefFunctions();
   const [person, setPerson] = useState<{ id: string; entry: DirectoryEntry | null } | null>(null);
+  // Version des photos (change après un envoi, pour recharger les images) ; couverture absente → dégradé.
+  const [photoV, setPhotoV] = useState(0);
+  const [cover, setCover] = useState<{ key: string; ok: boolean } | null>(null);
+  const [hasAvatar, setHasAvatar] = useState(false);
+  const coverSrc = `/api/fief/cover/${userId}${photoV ? `?v=${photoV}` : ""}`;
+  const coverOk = cover?.key === coverSrc && cover.ok;
+
+  useEffect(() => {
+    if (!mine) return;
+    // Ma fiche (RLS : la mienne seulement) : ai-je déjà une photo de profil ?
+    void createClient()
+      .from("fief_members")
+      .select("*")
+      .eq("user_id", me.userId)
+      .maybeSingle()
+      .then(({ data }) => setHasAvatar(!!(data as { avatar_path?: string | null } | null)?.avatar_path));
+  }, [mine, me.userId, photoV]);
+
+  const photosChanged = () => {
+    bumpAvatarVersion();
+    setPhotoV(Date.now());
+  };
 
   useEffect(() => {
     let alive = true;
@@ -52,11 +76,23 @@ function MemberPage({ me }: { me: FiefMe }) {
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <section className="overflow-hidden rounded-2xl border border-f-border bg-f-surface">
-        <div className="h-28 bg-[radial-gradient(ellipse_at_top,#1B3A73_0%,#0E2754_60%,#091B3D_100%)] sm:h-36" />
+        <div className="relative h-28 bg-[radial-gradient(ellipse_at_top,#1B3A73_0%,#0E2754_60%,#091B3D_100%)] sm:h-44">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            key={coverSrc}
+            src={coverSrc}
+            alt=""
+            onLoad={() => setCover({ key: coverSrc, ok: true })}
+            onError={() => setCover({ key: coverSrc, ok: false })}
+            className={`absolute inset-0 h-full w-full object-cover ${coverOk ? "" : "hidden"}`}
+          />
+          {mine && <PhotoPlusButton kind="cover" hasPhoto={coverOk} onChanged={photosChanged} className="right-3 top-3" />}
+        </div>
         <div className="relative px-4 pb-4 sm:px-6">
           <div className="-mt-12 flex items-end gap-4 sm:-mt-14">
-            <span className="rounded-full ring-4 ring-f-surface">
+            <span key={photoV} className="relative rounded-full ring-4 ring-f-surface">
               <Avatar author={{ id: userId, team: false, name }} size={96} />
+              {mine && <PhotoPlusButton kind="avatar" hasPhoto={hasAvatar} onChanged={photosChanged} className="-bottom-1 -right-1" />}
             </span>
             <div className="ml-auto flex gap-2 pb-1">
               {mine ? (

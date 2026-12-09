@@ -8,20 +8,11 @@ import { FiefButton, FiefLabel, fiefInput, type FiefMe } from "@/components/fief
 import { MemberGate, ThemeChoice } from "@/components/fief/shell";
 import { Avatar, bumpAvatarVersion } from "@/components/fief/feed";
 import { PushToggle } from "@/components/fief/notifications";
+import { squareJpeg } from "@/components/fief/photos";
 
 // Profil de la membre : photo (recadrée au carré, Drive du board via /api/fief/avatar), fiche (identité et
 // club gérés par l'équipe FIEF), présentation, téléphone et sa visibilité, apparence (clair / sombre / auto),
 // notifications, déconnexion. Écriture de la fiche en direct (RLS + garde fief_members_guard).
-
-/** Recadre au carré (centre) et réduit à 512 px. */
-async function squareJpeg(file: File) {
-  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const side = Math.min(bitmap.width, bitmap.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 512;
-  canvas.getContext("2d")!.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 512, 512);
-  return new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Photo illisible."))), "image/jpeg", 0.88));
-}
 
 export default function FiefProfilePage() {
   return <MemberGate>{(me) => <Profile me={me} />}</MemberGate>;

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Flag, Loader2, Send } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Flag, Loader2, Search, Send, X } from "lucide-react";
+import { loadDirectory, type DirectoryEntry } from "@/components/fief/directory";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar, type FeedAuthor } from "@/components/fief/feed";
 
@@ -198,6 +199,68 @@ export function ChatThread({
         <button onClick={() => void send()} disabled={busy || !body.trim()} aria-label="Envoyer" className="rounded-full p-2.5 text-f-accent hover:bg-f-subtle disabled:opacity-40">
           <Send size={20} />
         </button>
+      </div>
+    </div>
+  );
+}
+
+/** Choix de la destinataire d'un nouveau message (annuaire des membres, recherche nom ou club). */
+export function PeoplePicker({ meId, onPick, onClose }: { meId: string; onPick: (p: FeedAuthor) => void; onClose: () => void }) {
+  const [people, setPeople] = useState<DirectoryEntry[] | null>(null);
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    void loadDirectory().then((list) => setPeople(list.filter((p) => p.user_id !== meId)));
+  }, [meId]);
+  const shown = useMemo(() => {
+    const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    return (people ?? []).filter((p) => !q.trim() || fold(`${p.first_name} ${p.last_name} ${p.club_name ?? ""}`).includes(fold(q.trim())));
+  }, [people, q]);
+  return (
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={onClose}>
+      <div className="flex max-h-[80dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-f-surface sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-5 pb-2 pt-5">
+          <h2 className="text-lg font-extrabold">Nouveau message</h2>
+          <button onClick={onClose} aria-label="Fermer" className="rounded-full p-1.5 hover:bg-f-subtle">
+            <X size={20} />
+          </button>
+        </div>
+        <div className="px-5 pb-3">
+          <div className="relative">
+            <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
+            <input
+              autoFocus
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Nom ou club"
+              className="w-full rounded-xl border border-f-border py-2.5 pl-10 pr-3 text-[15px] outline-none focus:border-f-accent"
+            />
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto px-2 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+          {people === null && <p className="px-3 py-4 text-sm text-f-muted">Chargement…</p>}
+          {people && shown.length === 0 && <p className="px-3 py-4 text-sm text-f-muted">Aucune membre trouvée.</p>}
+          {shown.map((p) => {
+            const author = {
+              id: p.user_id,
+              name: `${p.first_name} ${p.last_name}`,
+              club: p.club_name,
+              team: false,
+            };
+            return (
+              <button
+                key={p.user_id}
+                onClick={() => onPick(author)}
+                className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-f-bg"
+              >
+                <Avatar author={author} size={38} />
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold">{author.name}</span>
+                  {p.club_name && <span className="block truncate text-xs text-f-muted">{p.club_name}</span>}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
