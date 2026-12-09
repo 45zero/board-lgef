@@ -4,20 +4,19 @@ import { useMemo, useState } from "react";
 import { Mic, ChevronLeft, ChevronRight, PanelLeftClose, Plus } from "lucide-react";
 import { format, addDays, addMonths, subMonths, endOfMonth, endOfWeek, isSameDay, isSameMonth, startOfMonth, startOfWeek } from "date-fns";
 import { fr } from "date-fns/locale";
-import { CALENDAR_ORG_KEYS } from "@/lib/board/calendar";
-import { ORG_COLORS, ORG_LABELS, type OrgKey } from "@/lib/board/tokens";
+import type { CalendarLayers } from "@/hooks/board/useCalendarLayers";
+import { CalendarLayersPanel, SidebarSection } from "@/components/board/calendar/CalendarLayersPanel";
 import type { getMyConnectedAccounts } from "@/app/actions/connected-accounts";
 import type { AccountScope } from "@/hooks/board/useCalendarDefaults";
 import { BoxDefaultMenu, boxName, boxTone } from "@/components/board/mail/MailBoxes";
 
 type Account = Awaited<ReturnType<typeof getMyConnectedAccounts>>[number];
 
-/** Mini-calendrier + liste des calendriers (organisations) + compte Google + disponibilité — colonne gauche, comme calendrier.lgef.fr. Repliable (état contrôlé par le parent). */
+/** Mini-calendrier + services, calendriers N-1, agendas partagés et connectés (sections repliables) + disponibilité — colonne gauche, comme calendrier.lgef.fr. Repliable (état contrôlé par le parent). */
 export function CalendarSidebar({
   anchorDate,
   onSelectDay,
-  hiddenOrgs,
-  onToggleOrg,
+  layers,
   mineOnly,
   onToggleMine,
   plannedLabel,
@@ -35,8 +34,8 @@ export function CalendarSidebar({
 }: {
   anchorDate: Date;
   onSelectDay: (d: Date) => void;
-  hiddenOrgs: Set<OrgKey>;
-  onToggleOrg: (key: OrgKey) => void;
+  /** Services, calendriers N-1, agendas partagés, sections repliées (useCalendarLayers). */
+  layers: CalendarLayers;
   mineOnly: boolean;
   onToggleMine: () => void;
   plannedLabel: string;
@@ -159,46 +158,20 @@ export function CalendarSidebar({
             <span className="text-[10px] font-normal opacity-80">{mineOnly ? "Voir tout" : "Filtrer"}</span>
           </button>
 
-          <div>
-            <div className="mb-2 font-mono text-[9px] tracking-[0.1em] text-ink-4 uppercase">Mes calendriers</div>
-            <div className="flex flex-col gap-1.5">
-              {CALENDAR_ORG_KEYS.map((key) => {
-                const visible = !hiddenOrgs.has(key);
-                const color = ORG_COLORS[key];
-                return (
-                  <button
-                    key={key}
-                    onClick={() => onToggleOrg(key)}
-                    className="flex items-center gap-2 rounded-btn px-1.5 py-1 text-left hover:bg-hover"
-                  >
-                    <span
-                      className="h-3 w-3 shrink-0 rounded-[3px] border"
-                      style={{
-                        background: visible ? color.base : "transparent",
-                        borderColor: color.base,
-                      }}
-                    />
-                    <span className={`truncate text-xs ${visible ? "text-ink-2" : "text-ink-4 line-through"}`}>
-                      {ORG_LABELS[key]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <CalendarLayersPanel layers={layers} />
 
-          {accounts && accounts.length === 1 && (
+          {accounts && accounts.length > 0 && (
+            <SidebarSection layers={layers} id="connected" title={accounts.length > 1 ? "Agendas connectés" : "Agenda connecté"}>
+          {accounts.length === 1 && (
             <div>
-              <div className="mb-2 font-mono text-[9px] tracking-[0.1em] text-ink-4 uppercase">Agenda connecté</div>
               <div className="truncate px-1.5 text-xs font-semibold text-ink-2" title={accounts[0].email}>
                 {boxName(accounts[0])}
               </div>
             </div>
           )}
           {/* Plusieurs comptes : tous les agendas Google ensemble ou un seul ; clic droit = par défaut. */}
-          {accounts && accounts.length > 1 && (
+          {accounts.length > 1 && (
             <div>
-              <div className="mb-2 font-mono text-[9px] tracking-[0.1em] text-ink-4 uppercase">Agendas connectés</div>
               <BoxDefaultMenu
                 accounts={accounts}
                 defaultScope={googleDefaultScope}
@@ -233,6 +206,9 @@ export function CalendarSidebar({
                 )}
               </BoxDefaultMenu>
             </div>
+          )}
+
+            </SidebarSection>
           )}
 
           {onAddAccount && (

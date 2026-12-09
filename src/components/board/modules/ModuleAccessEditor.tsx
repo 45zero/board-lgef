@@ -163,6 +163,19 @@ export function ModuleAccessEditor({
             </button>
           ))}
         </div>
+        {/* Tout le monde, sauf quelques personnes : plus rapide que de tout restreindre. */}
+        {rule.everyone && (
+          <div className="mt-2">
+            <div className={sectionTitle}>Sauf</div>
+            <PeoplePicker
+              ids={rule.excludeUserIds}
+              directory={data.directory}
+              tone="bad"
+              placeholder="Retirer quelqu'un de « Tout le monde »…"
+              onChange={(ids) => update({ excludeUserIds: ids, includeUserIds: rule.includeUserIds.filter((x) => !ids.includes(x)) })}
+            />
+          </div>
+        )}
       </div>
 
       {!rule.everyone && (
@@ -212,6 +225,7 @@ export function ModuleAccessEditor({
         </>
       )}
 
+      {!rule.everyone && (
       <div>
         <div className={sectionTitle}>Toujours retirés</div>
         <PeoplePicker
@@ -222,6 +236,7 @@ export function ModuleAccessEditor({
           onChange={(ids) => update({ excludeUserIds: ids, includeUserIds: rule.includeUserIds.filter((x) => !ids.includes(x)) })}
         />
       </div>
+      )}
 
       <div className="rounded-btn bg-subtle px-3 py-2.5">
         <button type="button" onClick={() => setShowAudience((v) => !v)} className="flex w-full items-center justify-between text-left">

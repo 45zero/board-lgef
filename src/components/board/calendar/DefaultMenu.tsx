@@ -14,6 +14,7 @@ export function DefaultMenu({
   options,
   footnote = "Le clic simple change l'affichage pour cette session seulement.",
   atCursor = false,
+  keepOpen = false,
   className = "relative",
   children,
 }: {
@@ -23,6 +24,8 @@ export function DefaultMenu({
   footnote?: string | null;
   /** Menu posé au curseur (position fixe) : pas coupé par une colonne qui défile (volets latéraux). */
   atCursor?: boolean;
+  /** Plusieurs cases à cocher : le menu reste ouvert après un choix. */
+  keepOpen?: boolean;
   className?: string;
   /** `openAt` : ouvrir le menu à une position (bouton visible, appui long sur mobile). */
   children: (onContextMenu: (e: React.MouseEvent) => void, openAt: (x: number, y: number) => void) => ReactNode;
@@ -44,7 +47,8 @@ export function DefaultMenu({
 
   // 256 px de large, ~200 de haut : gardé dans la fenêtre.
   const openAt = (x: number, y: number) => {
-    setAt({ x: Math.max(8, Math.min(x, window.innerWidth - 264)), y: Math.max(8, Math.min(y, window.innerHeight - 220)) });
+    const h = Math.min(window.innerHeight - 16, 120 + options.length * 34);
+    setAt({ x: Math.max(8, Math.min(x, window.innerWidth - 264)), y: Math.max(8, Math.min(y, window.innerHeight - h - 8)) });
     setOpen(true);
   };
 
@@ -56,7 +60,7 @@ export function DefaultMenu({
       }, openAt)}
       {open && (
         <div
-          className={`${atCursor && at ? "fixed z-[80]" : "absolute right-0 top-full z-30 mt-1.5"} w-64 rounded-card border border-line bg-card p-1.5 text-left shadow-card`}
+          className={`${atCursor && at ? "fixed z-[80]" : "absolute right-0 top-full z-30 mt-1.5"} max-h-[calc(100vh-16px)] w-64 overflow-y-auto rounded-card border border-line bg-card p-1.5 text-left shadow-card`}
           style={atCursor && at ? { left: at.x, top: at.y } : undefined}
         >
           <p className="px-2 pb-1 pt-1 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-4">{title}</p>
@@ -65,7 +69,7 @@ export function DefaultMenu({
               key={o.label}
               onClick={() => {
                 o.onSelect();
-                setOpen(false);
+                if (!keepOpen) setOpen(false);
               }}
               className="flex w-full items-start gap-2 rounded-btn px-2 py-1.5 text-left text-[13px] text-ink-2 hover:bg-hover"
             >

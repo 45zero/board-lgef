@@ -98,6 +98,10 @@ export interface CalendarEvent {
   myDays?: Record<string, { start: string; end: string }> | null;
   /** Présences souhaitées jour par jour (vidéo, photo, CD) : jour « AAAA-MM-JJ » → rôle → créneau. */
   wanted?: Record<string, Partial<Record<"video" | "photo" | "cd", { start: string; end: string }>>> | null;
+  /** Calendriers N-1 / agendas partagés affichés : personnes présentes sur l'événement, avec leur couleur. */
+  people?: { id: string; name: string; initials: string; color: string }[];
+  /** Affiché seulement grâce à ces personnes (service masqué, filtre « sollicité ») : couleur de la personne. */
+  viaPeople?: boolean;
   status: "pending" | "approved" | "rejected" | "completed" | null;
 }
 

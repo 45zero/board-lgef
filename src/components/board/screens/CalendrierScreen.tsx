@@ -26,6 +26,7 @@ import {
 import { fr } from "date-fns/locale";
 import { useCalendarEvents } from "@/hooks/board/useCalendarEvents";
 import { useSolicitedFilter } from "@/hooks/board/useSolicitedFilter";
+import { personTone, useCalendarLayers } from "@/hooks/board/useCalendarLayers";
 import { passesCoverageFilters, useCoverageFilters } from "@/hooks/board/useCoverageFilters";
 import { useCalendarDefaults, type CalendarView } from "@/hooks/board/useCalendarDefaults";
 import { useAccountScope } from "@/hooks/board/useAccountScope";
@@ -42,7 +43,7 @@ import { EventModal } from "@/components/board/calendar/EventModal";
 import { VoiceEventDialog } from "@/components/board/calendar/VoiceEvent";
 import type { EventDraft } from "@/app/actions/event-dictation";
 import { GoogleEventModal } from "@/components/board/calendar/GoogleEventModal";
-import { ORG_COLORS, type OrgKey } from "@/lib/board/tokens";
+import { ORG_COLORS } from "@/lib/board/tokens";
 import { CalendarSidebar } from "@/components/board/calendar/CalendarSidebar";
 import { StaffEventsMap } from "@/components/board/calendar/StaffEventsMap";
 import { DayDrawer } from "@/components/board/calendar/DayDrawer";
@@ -84,6 +85,26 @@ const VIEW_MODES: { id: ViewMode; label: string }[] = [
 ];
 
 const isoDay = (d: Date) => format(d, "yyyy-MM-dd");
+
+/** Couleur d'un événement : celle de son service, ou de la personne s'il n'est là que grâce à elle. */
+function evColor(ev: CalendarEvent) {
+  return ev.viaPeople && ev.people?.[0] ? personTone(ev.people[0].color) : ORG_COLORS[ev.org];
+}
+
+/** Initiales des personnes affichées (N-1, agendas partagés) présentes sur l'événement, à leur couleur. */
+function PeopleDots({ people }: { people?: CalendarEvent["people"] }) {
+  if (!people?.length) return null;
+  return (
+    <span className="flex shrink-0 items-center -space-x-1" title={people.map((p) => p.name).join(", ")}>
+      {people.slice(0, 3).map((p) => (
+        <span key={p.id} className="flex h-[13px] min-w-[13px] items-center justify-center rounded-full px-[2px] text-[7.5px] font-extrabold leading-none text-white ring-1 ring-card" style={{ background: p.color }}>
+          {p.initials}
+        </span>
+      ))}
+      {people.length > 3 && <span className="pl-1.5 text-[8px] font-bold opacity-70">+{people.length - 3}</span>}
+    </span>
+  );
+}
 
 /** Info-bulle d'un bloc horaire : créneau souhaité (vidéo / photo / CD) et le mien, ce jour-là. */
 function slotLines(ev: CalendarEvent, day: string): string[] {
@@ -172,18 +193,12 @@ export function CalendrierScreen() {
   const [draft, setDraft] = useState<EventDraft | null>(null);
   const [editingGoogle, setEditingGoogle] = useState<GoogleEventItem | "new" | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [hiddenOrgs, setHiddenOrgs] = useState<Set<OrgKey>>(() => new Set());
+  // Colonne de gauche : services, calendriers N-1, agendas partagés (clic droit : par défaut).
+  const layers = useCalendarLayers(rangeStart, rangeEnd);
+  const { hiddenOrgs } = layers;
   const [mineOnly, setMineOnly, mineDefault, setMineDefault] = useSolicitedFilter();
   const [coverage, setCoverage, coverageDefaults, setCoverageDefault] = useCoverageFilters();
 
-  const toggleOrgVisibility = (key: OrgKey) => {
-    setHiddenOrgs((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
 
   const refetchGoogleEvents = () => {
     if (!googleAccountIds.length) return;
@@ -233,14 +248,18 @@ export function CalendrierScreen() {
 
   const visibleEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return events.filter((e) => {
-      if (mineOnly && !isMyEvent(e)) return false;
-      if (!passesCoverageFilters(e, coverage)) return false;
-      if (hiddenOrgs.has(e.org)) return false;
-      if (q && !e.title.toLowerCase().includes(q)) return false;
-      return true;
+    // Un événement d'une personne affichée (N-1, agenda partagé) passe même si son service est masqué
+    // ou si « où je suis sollicité » est actif ; il prend alors la couleur de la personne.
+    const myIds = new Set(events.map((e) => e.id));
+    return layers.withPeople(events).flatMap((e) => {
+      if (!passesCoverageFilters(e, coverage)) return [];
+      if (q && !e.title.toLowerCase().includes(q)) return [];
+      const mine = !(mineOnly && !isMyEvent(e)) && !hiddenOrgs.has(e.org) && myIds.has(e.id);
+      if (mine) return [e];
+      if (e.people?.length) return [{ ...e, viaPeople: true }];
+      return [];
     });
-  }, [events, searchQuery, hiddenOrgs, mineOnly, coverage]);
+  }, [events, searchQuery, hiddenOrgs, mineOnly, coverage, layers]);
 
   // Panneau de la journée : tout ce qui touche ce jour, bandeaux de plusieurs jours compris.
   const drawerEvents = useMemo(() => {
@@ -429,8 +448,7 @@ export function CalendrierScreen() {
           setAnchorDate(day);
           setViewMode("day");
         }}
-        hiddenOrgs={hiddenOrgs}
-        onToggleOrg={toggleOrgVisibility}
+        layers={layers}
         mineOnly={mineOnly}
         onToggleMine={() => setMineOnly(!mineOnly)}
         plannedLabel={plannedLabel}
@@ -642,7 +660,7 @@ export function CalendrierScreen() {
                   style={{ gridTemplateColumns: `repeat(${displayDays.length}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${laneCount}, auto)` }}
                 >
                   {banners.map(({ event: ev, colStart, colEnd, lane }) => {
-                    const color = ORG_COLORS[ev.org];
+                    const color = evColor(ev);
                     const fromBefore = parseISO(ev.start) < displayDays[0];
                     const toAfter = new Date(parseISO(ev.end).getTime() - 1) >= rangeEnd;
                     return (
@@ -658,6 +676,7 @@ export function CalendrierScreen() {
                         <PresenceSegments ev={ev} days={displayDays.slice(colStart, colEnd + 1)} />
                         {fromBefore && <ChevronLeft size={11} className="shrink-0 opacity-70" />}
                         <span className="min-w-0 flex-1 truncate">{ev.title}</span>
+                        <PeopleDots people={ev.people} />
                         <CoverageGlyph coverage={ev.coverage} published={ev.published} awaitingMe={ev.awaitingMyAnswer} size={10} />
                         <DirectorGlyph status={ev.director} size={10} />
                         <TeamCardGlyph cards={teamCards[ev.id]} size={10} color={color.ink} />
@@ -773,7 +792,7 @@ export function CalendrierScreen() {
                           const depTop = Math.max(0, evTop - ((parseISO(ev.start).getTime() - departure.getTime()) / 3_600_000) * PX_PER_HOUR);
                           const height = evTop - depTop - 2;
                           if (height < 6) return null;
-                          const color = ORG_COLORS[ev.org];
+                          const color = evColor(ev);
                           return (
                             <div
                               key={`travel-${ev.id}`}
@@ -799,7 +818,7 @@ export function CalendrierScreen() {
                             const to = mine.end ? Number(mine.end.slice(0, 2)) + Number(mine.end.slice(3, 5)) / 60 : Math.min(hourEnd, from + 2);
                             const top = Math.max(0, (from - hourStart) * PX_PER_HOUR);
                             const height = Math.max(MIN_BLOCK_H, Math.min(gridHeight, (to - hourStart) * PX_PER_HOUR) - top - 2);
-                            const color = ORG_COLORS[ev.org];
+                            const color = evColor(ev);
                             return (
                               <button
                                 key={`presence-${ev.id}`}
@@ -820,7 +839,7 @@ export function CalendrierScreen() {
                           const pos = positions.get(`i:${ev.id}`);
                           if (!pos) return null;
                           const { top, height } = blockStyle(ev.start, ev.end);
-                          const color = ORG_COLORS[ev.org];
+                          const color = evColor(ev);
                           const tight = narrow(pos);
                           return (
                             <button
@@ -870,6 +889,7 @@ export function CalendrierScreen() {
                               {!tight && (
                                 <div className="mt-0.5 flex items-center gap-1">
                                   <CoverageGlyph coverage={ev.coverage} published={ev.published} awaitingMe={ev.awaitingMyAnswer} size={10} />
+                                  <PeopleDots people={ev.people} />
                                   <DirectorGlyph status={ev.director} size={10} />
                                   <TeamCardGlyph cards={teamCards[ev.id]} size={10} color={color.ink} />
                                 </div>
@@ -983,7 +1003,7 @@ export function CalendrierScreen() {
 
                   {/* Événements de plusieurs jours : un bandeau sur tous leurs jours, comme sur mobile. */}
                   {banners.map(({ event: ev, colStart, colEnd, lane }) => {
-                    const color = ORG_COLORS[ev.org];
+                    const color = evColor(ev);
                     const fromBefore = parseISO(ev.start) < week[0];
                     const toAfter = new Date(parseISO(ev.end).getTime() - 1) >= weekEnd;
                     return (
@@ -1010,6 +1030,7 @@ export function CalendrierScreen() {
                         <PresenceSegments ev={ev} days={week.slice(colStart, colEnd + 1)} />
                         {fromBefore && <ChevronLeft size={10} className="shrink-0 opacity-70" />}
                         <span className="min-w-0 flex-1 truncate">{ev.title}</span>
+                        <PeopleDots people={ev.people} />
                         <CoverageGlyph coverage={ev.coverage} published={ev.published} awaitingMe={ev.awaitingMyAnswer} size={10} />
 <DirectorGlyph status={ev.director} size={10} />
                         <TeamCardGlyph cards={teamCards[ev.id]} size={10} color={color.ink} />
@@ -1028,7 +1049,7 @@ export function CalendrierScreen() {
                       style={{ gridColumn: i + 1, gridRow: laneCount + 2 }}
                     >
                       {eventsForDay(day).map((ev) => {
-                        const color = ORG_COLORS[ev.org];
+                        const color = evColor(ev);
                         return (
                           <button
                             key={ev.id}
@@ -1040,6 +1061,7 @@ export function CalendrierScreen() {
                             style={{ background: color.bg, borderLeftColor: color.base, color: color.ink }}
                           >
                             <span className="min-w-0 flex-1 truncate">{ev.title}</span>
+                        <PeopleDots people={ev.people} />
                             <CoverageGlyph coverage={ev.coverage} published={ev.published} awaitingMe={ev.awaitingMyAnswer} size={10} />
 <DirectorGlyph status={ev.director} size={10} />
                             <TeamCardGlyph cards={teamCards[ev.id]} size={10} color={color.ink} />

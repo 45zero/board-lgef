@@ -23,12 +23,21 @@ export type CalendarDefaults = {
   dashMailBox: AccountScope;
   googleCalendars: AccountScope;
   dashGoogleCalendars: AccountScope;
+  /** Colonne du calendrier : services masqués par défaut (clés d'organisation). */
+  hiddenServices: string[];
+  /** Calendriers N-1 / agendas partagés affichés par défaut : « all » ou une liste de personnes. */
+  reportsDefault: "all" | string[];
+  sharedDefault: "all" | string[];
+  /** Couleur choisie pour chaque personne (N-1, agenda partagé). */
+  personColors: Record<string, string>;
+  /** Sections de la colonne repliées par défaut (services, reports, shared, connected). */
+  collapsedSections: string[];
 };
 
 const KEY = "lgef-board:calendar-defaults";
 const LEGACY_COVERAGE = "lgef-board:calendar-coverage-defaults";
 const LEGACY_MINE = "lgef-board:calendar-mine-only";
-const FALLBACK: CalendarDefaults = { view: "month", mine: false, video: false, photo: false, mailBox: "all", dashMailBox: "all", googleCalendars: "all", dashGoogleCalendars: "all" };
+const FALLBACK: CalendarDefaults = { view: "month", mine: false, video: false, photo: false, mailBox: "all", dashMailBox: "all", googleCalendars: "all", dashGoogleCalendars: "all", hiddenServices: [], reportsDefault: [], sharedDefault: [], personColors: {}, collapsedSections: [] };
 
 function readLocal(): CalendarDefaults {
   try {

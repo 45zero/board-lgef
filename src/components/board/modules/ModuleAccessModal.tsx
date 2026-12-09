@@ -9,12 +9,17 @@ import { buildPoles, type Pole } from "@/lib/board/poles";
 import { ModuleAccessEditor } from "@/components/board/modules/ModuleAccessEditor";
 
 /** Résumé d'une règle pour la liste : « Tout le monde » ou « Formation · Photographes · +2 · −1 ». */
-function describe(rule: ModuleRule | undefined, poles: Pole[]) {
+function describe(rule: ModuleRule | undefined, poles: Pole[], nameOf: (id: string) => string) {
   if (!rule) return "Tout le monde";
   if (rule.hidden) return "Masqué — administrateurs et super users uniquement";
   const parts: string[] = [];
-  if (rule.everyone) parts.push("Tout le monde");
-  else {
+  if (rule.everyone) {
+    // « Tout le monde sauf Fred Acker, Marie B. » : les exceptions nommées, deux au plus puis « +n ».
+    const out = rule.excludeUserIds;
+    if (!out.length) return "Tout le monde";
+    const names = out.slice(0, 2).map(nameOf).join(", ");
+    return `Tout le monde sauf ${names}${out.length > 2 ? ` +${out.length - 2}` : ""}`;
+  } else {
     for (const p of poles) if (p.slugs.some((s) => rule.specialtySlugs.includes(s))) parts.push(p.label);
     for (const g of GROUP_CHOICES) if (rule.specialtySlugs.includes(g.slug)) parts.push(g.label);
     for (const r of ROLE_CHOICES) if (rule.roles.includes(r.id)) parts.push(r.label);
@@ -98,7 +103,7 @@ export function ModuleAccessModal({ initialModuleId, onClose }: { initialModuleI
                       !BUILT_MODULES.has(m.id) && <span className="shrink-0 text-[10px] font-semibold text-ink-4">à venir</span>
                     )}
                   </div>
-                  <div className="truncate text-[11px] text-ink-4">{data ? describe(rule, poles) : "…"}</div>
+                  <div className="truncate text-[11px] text-ink-4">{data ? describe(rule, poles, (id) => data.directory.find((p) => p.id === id)?.name ?? "1 personne") : "…"}</div>
                 </button>
               );
             })}
