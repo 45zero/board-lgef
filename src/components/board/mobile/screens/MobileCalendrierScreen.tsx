@@ -27,6 +27,7 @@ import { useSolicitedFilter } from "@/hooks/board/useSolicitedFilter";
 import { passesCoverageFilters, useCoverageFilters } from "@/hooks/board/useCoverageFilters";
 import { useCalendarDefaults, type CalendarView } from "@/hooks/board/useCalendarDefaults";
 import { CoverageGlyph } from "@/components/board/calendar/CoverageGlyph";
+import { PresenceSegments, bannerTitle } from "@/components/board/calendar/PresenceSegments";
 import { isMultiDayEvent, isMyEvent, CALENDAR_ORG_KEYS } from "@/lib/board/calendar";
 import { ORG_COLORS, ORG_LABELS, type OrgKey } from "@/lib/board/tokens";
 import type { CalendarEvent } from "@/lib/board/calendar";
@@ -356,23 +357,36 @@ export function MobileCalendrierScreen() {
                     );
                   })}
 
-                  {banners.map(({ event: ev, colStart, colEnd }) => (
-                    <button
-                      key={ev.id}
-                      onClick={() => setEditing(ev)}
-                      className="mt-0.5 flex h-[18px] items-center gap-1.5 overflow-hidden rounded-[6px] px-1.5"
-                      style={{
-                        gridColumn: `${colStart + 1} / ${colEnd + 2}`,
-                        background: ORG_COLORS[ev.org].bg,
-                        color: ORG_COLORS[ev.org].ink,
-                      }}
-                    >
-                      <span className="h-1 w-1 shrink-0 rounded-full" style={{ background: ORG_COLORS[ev.org].base }} />
-                      <span className="min-w-0 flex-1 truncate text-left text-[10.5px] font-bold">{ev.title}</span>
-                      <CoverageGlyph coverage={ev.coverage} published={ev.published} awaitingMe={ev.awaitingMyAnswer} size={10} />
-<DirectorGlyph status={ev.director} size={10} />
-                    </button>
-                  ))}
+                  {/* Même bandeau que sur ordinateur : mes jours soulignés (avec mes heures), présence
+                      souhaitée photo / vidéo / CD le jour voulu, les autres jours estompés. */}
+                  {banners.map(({ event: ev, colStart, colEnd }) => {
+                    const color = ORG_COLORS[ev.org];
+                    const fromBefore = parseISO(ev.start) < startOfDay(week[0]);
+                    const toAfter = new Date(parseISO(ev.end).getTime() - 1) >= addDays(startOfDay(week[6]), 1);
+                    return (
+                      <button
+                        key={ev.id}
+                        onClick={() => setEditing(ev)}
+                        title={bannerTitle(ev)}
+                        className={`relative isolate mt-0.5 flex h-[20px] items-center gap-1 overflow-hidden px-1 text-left ${
+                          fromBefore ? "rounded-l-none" : "ml-0.5 rounded-l-[4px] border-l-2"
+                        } ${toAfter ? "rounded-r-none" : "mr-0.5 rounded-r-[4px]"} ${ev.awaitingMyAnswer ? "ring-2 ring-red" : ""}`}
+                        style={{
+                          gridColumn: `${colStart + 1} / ${colEnd + 2}`,
+                          background: color.bg,
+                          borderLeftColor: color.base,
+                          color: color.ink,
+                        }}
+                      >
+                        <PresenceSegments ev={ev} days={week.slice(colStart, colEnd + 1)} />
+                        {fromBefore && <ChevronLeft size={10} className="shrink-0 opacity-70" />}
+                        <span className="min-w-0 flex-1 truncate text-[10px] font-bold">{ev.title}</span>
+                        <CoverageGlyph coverage={ev.coverage} published={ev.published} awaitingMe={ev.awaitingMyAnswer} size={10} />
+                        <DirectorGlyph status={ev.director} size={10} />
+                        {toAfter && <ChevronRight size={10} className="shrink-0 opacity-70" />}
+                      </button>
+                    );
+                  })}
                 </div>
               );
             })}

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
 import { createClient } from "@/lib/supabase/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { emptyRequests, requestCount, requestsFromRows, type PresenceRequests } from "@/lib/board/presence";
+import { emptyRequests, eventDays, requestCount, requestsFromRows, type PresenceRequests } from "@/lib/board/presence";
 import { savePresenceRequests } from "@/app/actions/event-presence";
 import { useAuth } from "@/contexts/AuthContext";
 import { ORG_TO_EVENT_TYPE, type CalendarEvent } from "@/lib/board/calendar";
@@ -294,17 +294,41 @@ export function useEventModalState({
     setPendingReminders((prev) => prev.filter((o) => o !== offset));
   };
 
+  /**
+   * Photo / vidéo activées sans aucun jour dans les nouvelles dates (événement déplacé) : on les garde
+   * demandées sur tout l'événement plutôt que de les perdre.
+   */
+  const normalizedRequests = (startISO: string, endISO: string): PresenceRequests => {
+    const days = eventDays(startISO, endISO);
+    if (!days.length) return presenceRequests;
+    let next = presenceRequests;
+    for (const k of ["photo", "video"] as const) {
+      const keys = Object.keys(next[k]);
+      if (keys.length && !keys.some((d) => days.includes(d))) next = { ...next, [k]: Object.fromEntries(days.map((d) => [d, { start: "", end: "" }])) };
+    }
+    return next;
+  };
+  /** Rôle demandé d'après photo / vidéo (pour la personne désignée directement). */
+  const requestedRole = (r: PresenceRequests) => {
+    const photo = Object.keys(r.photo).length > 0;
+    const video = Object.keys(r.video).length > 0;
+    return photo && video ? "both" : photo ? "photo" : video ? "video" : null;
+  };
+
   const handleSave = async () => {
     if (!title.trim()) return;
     setSaving(true);
     try {
       const payload = buildPayload();
+      const requests = normalizedRequests(payload.startISO, payload.endISO);
       if (isEditing && event) {
         const ok = await updateEvent(event.id, payload);
         if (ok) {
           await rescheduleMyReminders(event.id, payload.startISO);
-          if (requestsDirty) {
-            const res = await savePresenceRequests(event.id, presenceRequests, payload.startISO, payload.endISO);
+          // Fiche existante sans demande : photo / vidéo activée → la demande part maintenant.
+          if (wantsCoverage && !coverage.request && canRequestCoverage) await coverage.requestCoverage(coverageDetails.trim() || undefined);
+          if (requestsDirty || requests !== presenceRequests) {
+            const res = await savePresenceRequests(event.id, requests, payload.startISO, payload.endISO);
             if (res.error) alert(`Présences souhaitées non enregistrées : ${res.error}`);
           }
           onSaved();
@@ -323,8 +347,8 @@ export function useEventModalState({
           .insert(pendingDirectors.map((id) => ({ event_id: newId, director_id: id, status: "pending", created_by: user.id, updated_by: user.id })));
         if (cdError) console.error("[handleSave.directors]", cdError.message);
       }
-      if (requestCount(presenceRequests) > 0) {
-        const res = await savePresenceRequests(newId, presenceRequests, payload.startISO, payload.endISO);
+      if (requestCount(requests) > 0) {
+        const res = await savePresenceRequests(newId, requests, payload.startISO, payload.endISO);
         if (res.error) alert(`Présences souhaitées non enregistrées : ${res.error}`);
       }
 
@@ -378,6 +402,7 @@ export function useEventModalState({
               assigned_technician_email: tech.email,
               technician_response: "accepted",
               status: "approved",
+              technician_role: requestedRole(requests),
             });
           } else {
             await supabase.from("coverage_requests").insert({

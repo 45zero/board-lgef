@@ -34,6 +34,7 @@ import { AddAccountModal } from "@/components/board/mail/AddAccountModal";
 import { DefaultMenu } from "@/components/board/calendar/DefaultMenu";
 import { DayWeatherBadge, useForecast } from "@/components/board/calendar/DayWeather";
 import { CoverageGlyph } from "@/components/board/calendar/CoverageGlyph";
+import { PresenceSegments, bannerTitle, shortHour } from "@/components/board/calendar/PresenceSegments";
 import { getMyConnectedAccounts } from "@/app/actions/connected-accounts";
 import { listMyCalendars, listMyEvents } from "@/app/actions/calendar";
 import { reconcileGoogleMirrors } from "@/app/actions/calendar-sync";
@@ -83,31 +84,6 @@ const VIEW_MODES: { id: ViewMode; label: string }[] = [
 ];
 
 const isoDay = (d: Date) => format(d, "yyyy-MM-dd");
-const shortHour = (t: string) => t.replace(":", "h").replace(/h00$/, "h");
-
-/** Info-bulle d'un bandeau : dates de l'événement, puis mes jours (et heures) si je les ai précisés. */
-function bannerTitle(ev: CalendarEvent) {
-  const base = `${ev.title} — du ${format(parseISO(ev.start), "d MMM HH:mm", { locale: fr })} au ${format(parseISO(ev.end), "d MMM HH:mm", { locale: fr })}`;
-  const lines = [base];
-  if (ev.wanted) {
-    const KIND: Record<string, string> = { video: "vidéo", photo: "photo", cd: "CD" };
-    const wanted = Object.entries(ev.wanted)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([day, kinds]) => {
-        const what = Object.entries(kinds)
-          .map(([k, h]) => `${KIND[k]}${h && (h.start || h.end) ? ` ${shortHour(h.start || "…")}–${shortHour(h.end || "…")}` : ""}`)
-          .join(", ");
-        return `${format(new Date(`${day}T12:00:00`), "EEE d MMM", { locale: fr })} : ${what}`;
-      });
-    lines.push(`Présence souhaitée — ${wanted.join(" · ")}`);
-  }
-  if (!ev.myDays) return lines.join("\n");
-  const mine = Object.entries(ev.myDays)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([day, h]) => `${format(new Date(`${day}T12:00:00`), "EEE d MMM", { locale: fr })}${h.start || h.end ? ` ${shortHour(h.start || "…")}–${shortHour(h.end || "…")}` : ""}`);
-  lines.push(`Vous venez : ${mine.join(", ")}`);
-  return lines.join("\n");
-}
 
 /** Info-bulle d'un bloc horaire : créneau souhaité (vidéo / photo / CD) et le mien, ce jour-là. */
 function slotLines(ev: CalendarEvent, day: string): string[] {
@@ -119,39 +95,6 @@ function slotLines(ev: CalendarEvent, day: string): string[] {
   const mine = ev.myDays?.[day];
   if (mine && (mine.start || mine.end)) lines.push(`Vous venez : ${range(mine)}`);
   return lines;
-}
-
-/**
- * Dans le bandeau d'un événement de plusieurs jours : mes jours de présence restent pleins (soulignés,
- * avec mes heures), les autres jours sont estompés — sans créer d'autre événement.
- */
-function PresenceSegments({ ev, days }: { ev: CalendarEvent; days: Date[] }) {
-  if ((!ev.myDays && !ev.wanted) || days.length === 0) return null;
-  const color = ORG_COLORS[ev.org];
-  return (
-    <span aria-hidden className="pointer-events-none absolute inset-0 -z-10 flex">
-      {days.map((d) => {
-        const key = isoDay(d);
-        const mine = ev.myDays ? ev.myDays[key] : undefined;
-        const faded = !!ev.myDays && !mine;
-        const wanted = ev.wanted?.[key];
-        return (
-          <span key={d.toISOString()} className={`relative flex flex-1 items-center justify-end gap-0.5 pr-1 ${faded ? "bg-card/60" : ""}`}>
-            {mine && <span className="absolute inset-x-0 bottom-0 h-[3px]" style={{ background: color.base }} />}
-            {/* Présence souhaitée ce jour-là : vidéo / photo / CD (le moment fort dans l'info-bulle). */}
-            {wanted?.video && <Video size={9} className="shrink-0 opacity-80" />}
-            {wanted?.photo && <Camera size={9} className="shrink-0 opacity-80" />}
-            {wanted?.cd && <span className="shrink-0 text-[7.5px] font-extrabold leading-none opacity-80">CD</span>}
-            {mine && (mine.start || mine.end) && (
-              <span className="rounded-sm px-0.5 font-mono text-[8.5px] font-bold leading-[10px]" style={{ background: color.bg, color: color.ink }}>
-                {shortHour(mine.start || "…")}–{shortHour(mine.end || "…")}
-              </span>
-            )}
-          </span>
-        );
-      })}
-    </span>
-  );
 }
 
 export function CalendrierScreen() {

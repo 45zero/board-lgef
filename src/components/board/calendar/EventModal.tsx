@@ -9,8 +9,7 @@ import {
   MySingleDaySlot,
   MyPresenceBadge,
 } from "@/components/board/calendar/EventPlanningTab";
-import { DaySlotsPicker } from "@/components/board/calendar/DaySlotsPicker";
-import { PersonPicker } from "@/components/board/calendar/PersonPicker";
+import { EventCoveragePanels } from "@/components/board/calendar/EventCoveragePanels";
 import { eventDays } from "@/lib/board/presence";
 import { useEffect, useRef, useState } from "react";
 import { format, parseISO } from "date-fns";
@@ -20,7 +19,6 @@ import {
   Trash2,
   MapPin,
   ChevronDown,
-  Camera,
   Video,
   ClipboardCheck,
   FileText,
@@ -61,15 +59,6 @@ import {
   AttachmentsField,
 } from "@/components/board/calendar/EventTabs";
 import { EventScriptField } from "@/components/board/calendar/EventScriptField";
-
-// Encarts de la fiche : couverture médiatique en bleu, comité directeur en doré (couleur de sa pastille).
-const COVERAGE_ACCENT = ORG_COLORS.pem;
-const CD_ACCENT = ORG_COLORS.tirages;
-const panelStyle = (c: { base: string; bg: string }) => ({
-  borderColor: `color-mix(in srgb, ${c.base} 25%, transparent)`,
-  borderLeftColor: c.base,
-  background: `color-mix(in srgb, ${c.bg} 55%, var(--color-card))`,
-});
 
 type Tab =
   | "details"
@@ -134,7 +123,6 @@ export function EventModal({
   // Onglet Planning : événement existant sur plusieurs jours. askMine : vient d'accepter / de se proposer.
   const showPlanning = !!event && isMultiDayEvent(event);
   const [askMine, setAskMine] = useState(false);
-  const [cdOpen, setCdOpen] = useState(false);
   const openPlanning = (ask = false) => {
     setAskMine(ask);
     setTab("planning");
@@ -488,182 +476,9 @@ export function EventModal({
                 />
               </div>
 
-              {/* Côte à côte : couverture médiatique (bleu) et comité directeur (doré) ; jours en dessous de chaque interrupteur. */}
+              {/* Côte à côte : couverture médiatique (bleu) et comité directeur (doré) — statut, photo / vidéo séparées et heures. */}
               {(!isEditing || formDays.length > 0) && (
-                <div className="grid items-start gap-3 md:grid-cols-2">
-                  <div
-                    className="min-w-0 space-y-2.5 rounded-btn border border-l-4 p-3"
-                    style={panelStyle(COVERAGE_ACCENT)}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span
-                        className="flex items-center gap-1.5 text-sm font-bold"
-                        style={{ color: COVERAGE_ACCENT.ink }}
-                      >
-                        <Camera size={14} /> Couverture médiatique
-                      </span>
-                      {!m.canRequestCoverage && !m.coverage.request ? (
-                        <span className="text-[11px] text-ink-3">
-                          Demande réservée aux organisateurs et à la coordination médias
-                        </span>
-                      ) : !isEditing ? (
-                        <Toggle
-                          on={m.wantsCoverage}
-                          onClick={() => {
-                            // Sans couverture, pas de jours vidéo / photo souhaités.
-                            if (m.wantsCoverage)
-                              m.setPresenceRequests({
-                                ...m.presenceRequests,
-                                video: {},
-                                photo: {},
-                              });
-                            m.setWantsCoverage(!m.wantsCoverage);
-                          }}
-                        />
-                      ) : m.coverage.request ? (
-                        <span className="text-[11px] text-ink-3">
-                          Équipe média : barre du bas
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void m.coverage.requestCoverage()}
-                          className="rounded-btn px-2.5 py-1 text-[11px] font-bold text-white"
-                          style={{ background: COVERAGE_ACCENT.base }}
-                        >
-                          Demander la couverture
-                        </button>
-                      )}
-                    </div>
-                    {!isEditing && m.wantsCoverage && (
-                      <div className="space-y-2">
-                        <textarea
-                          value={m.coverageDetails}
-                          onChange={(e) => m.setCoverageDetails(e.target.value)}
-                          rows={2}
-                          placeholder="Message à l'équipe média (optionnel) — photo, vidéo, angle souhaité…"
-                          className="w-full rounded-btn border border-line bg-card px-3 py-2 text-sm outline-none"
-                        />
-                        {m.role.canAssignCoverage && (
-                          <PersonPicker
-                            people={m.technicians.map((t) => ({
-                              id: t.id,
-                              name: t.name,
-                            }))}
-                            selected={
-                              m.coverageTechnicianId
-                                ? [m.coverageTechnicianId]
-                                : []
-                            }
-                            onChange={(ids) =>
-                              m.setCoverageTechnicianId(ids[0] ?? "")
-                            }
-                            placeholder="Choisir un technicien"
-                            noneLabel="Technicien : laisser en attente — le réseau salarié assignera"
-                            emptyText="Aucun technicien disponible."
-                          />
-                        )}
-                      </div>
-                    )}
-                    {formDays.length > 0 &&
-                      (isEditing ? !!m.coverage.request : m.wantsCoverage) && (
-                        <div className="space-y-2">
-                          <DaySlotsPicker
-                            label="Photo / vidéo"
-                            icon={
-                              <>
-                                <Camera size={12} />
-                                <Video size={12} />
-                              </>
-                            }
-                            days={formDays}
-                            value={{
-                              ...m.presenceRequests.photo,
-                              ...m.presenceRequests.video,
-                            }}
-                            onChange={(slots) =>
-                              m.setPresenceRequests({
-                                ...m.presenceRequests,
-                                video: slots,
-                                photo: slots,
-                              })
-                            }
-                            accent={COVERAGE_ACCENT}
-                          />
-                        </div>
-                      )}
-                  </div>
-
-                  <div
-                    className="min-w-0 space-y-2.5 rounded-btn border border-l-4 p-3"
-                    style={panelStyle(CD_ACCENT)}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span
-                        className="flex items-center gap-1.5 text-sm font-bold"
-                        style={{ color: CD_ACCENT.ink }}
-                      >
-                        <Users size={14} /> Comité directeur
-                      </span>
-                      {!isEditing ? (
-                        <Toggle
-                          on={cdOpen}
-                          onClick={() => {
-                            // Désactivé : ni invitation ni jours souhaités pour le CD.
-                            if (cdOpen) {
-                              m.setPendingDirectors([]);
-                              m.setPresenceRequests({
-                                ...m.presenceRequests,
-                                cd: {},
-                              });
-                            }
-                            setCdOpen(!cdOpen);
-                          }}
-                        />
-                      ) : (
-                        <span className="text-[11px] text-ink-3">
-                          Membres invités : barre du bas
-                        </span>
-                      )}
-                    </div>
-                    {!isEditing && cdOpen && (
-                      <PersonPicker
-                        multiple
-                        people={m.director.directors.map((d) => ({
-                          id: d.id,
-                          name:
-                            [d.first_name, d.last_name]
-                              .filter(Boolean)
-                              .join(" ") ||
-                            d.email ||
-                            "—",
-                        }))}
-                        selected={m.pendingDirectors}
-                        onChange={m.setPendingDirectors}
-                        placeholder="Choisir les membres à inviter"
-                        emptyText="Aucun membre du comité directeur."
-                      />
-                    )}
-                    {formDays.length > 0 && (isEditing || cdOpen) && (
-                      <DaySlotsPicker
-                        label="Présence souhaitée"
-                        days={formDays}
-                        value={m.presenceRequests.cd}
-                        onChange={(cd) =>
-                          m.setPresenceRequests({ ...m.presenceRequests, cd })
-                        }
-                        accent={CD_ACCENT}
-                      />
-                    )}
-                    {!isEditing && cdOpen && m.pendingDirectors.length > 0 && (
-                      <p className="text-[10px] text-ink-4">
-                        Invitation « à confirmer » envoyée à
-                        l&rsquo;enregistrement ; chacun pourra ensuite indiquer
-                        d&rsquo;autres jours.
-                      </p>
-                    )}
-                  </div>
-                </div>
+                <EventCoveragePanels m={m} eventId={event?.id} formDays={formDays} />
               )}
 
               <EventScriptField

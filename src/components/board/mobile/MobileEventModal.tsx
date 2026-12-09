@@ -7,8 +7,10 @@ import { MyPresenceBadge } from "@/components/board/calendar/EventPlanningTab";
 import { useEffect, useRef, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { fr } from "date-fns/locale";
-import { X, Trash2, MapPin, ChevronDown, Camera, Video, ClipboardCheck, FileText, MessageSquare, Users, Receipt, Wallet, Map as MapIcon, Sprout } from "lucide-react";
+import { X, Trash2, MapPin, ChevronDown, Video, ClipboardCheck, FileText, MessageSquare, Users, Receipt, Wallet, Map as MapIcon, Sprout } from "lucide-react";
 import { EventScriptField } from "@/components/board/calendar/EventScriptField";
+import { EventCoveragePanels } from "@/components/board/calendar/EventCoveragePanels";
+import { eventDays } from "@/lib/board/presence";
 import { ORG_LABELS, ORG_COLORS } from "@/lib/board/tokens";
 import { type CalendarEvent } from "@/lib/board/calendar";
 import { useEventModalState } from "@/hooks/board/useEventModalState";
@@ -72,6 +74,8 @@ export function MobileEventModal({
   // Onglet FIEF : équipe FIEF seulement (module « fief »).
   const showFief = canShowModule(useVisibleModules(), "fief");
   const orgColor = ORG_COLORS[m.org];
+  const formDays =
+    /^\d{4}-\d{2}-\d{2}$/.test(m.dateStr) && /^\d{4}-\d{2}-\d{2}$/.test(m.endDateStr) ? eventDays(`${m.dateStr}T12:00:00`, `${m.endDateStr}T13:00:00`) : [];
 
   useEffect(() => {
     if (!mapsLoaded || !locationInputRef.current) return;
@@ -298,58 +302,8 @@ export function MobileEventModal({
               <Toggle on={m.registrationEnabled} onClick={() => m.setRegistrationEnabled(!m.registrationEnabled)} />
             </div>
 
-            {!isEditing && (
-              <div className="flex flex-wrap items-start gap-3">
-                <div className="w-[190px] shrink-0">
-                  <div className="mb-1 text-[10px] font-mono uppercase tracking-[0.1em] text-ink-4">Couverture</div>
-                  <div className="flex items-center justify-between rounded-btn border border-line px-3 py-2.5">
-                    <span className="flex items-center gap-1.5 text-sm font-bold text-ink">
-                      <Camera size={14} /> Média
-                    </span>
-                    {m.canRequestCoverage ? (
-                      <Toggle on={m.wantsCoverage} onClick={() => m.setWantsCoverage(!m.wantsCoverage)} />
-                    ) : (
-                      <span className="text-[11px] text-ink-4">Réservé aux organisateurs</span>
-                    )}
-                  </div>
-                </div>
-
-                {m.wantsCoverage && (
-                  <div className="min-w-[160px] flex-1">
-                    <label className="mb-1 block text-[10px] font-mono uppercase tracking-[0.1em] text-ink-4">
-                      Message à l&rsquo;équipe média (optionnel)
-                    </label>
-                    <textarea
-                      value={m.coverageDetails}
-                      onChange={(e) => m.setCoverageDetails(e.target.value)}
-                      rows={2}
-                      placeholder="Précisions pour l'équipe média — photo, vidéo, angle souhaité…"
-                      className="w-full rounded-btn border border-line px-3 py-2.5 text-sm outline-none"
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-
-            {!isEditing && m.wantsCoverage && m.role.canAssignCoverage && (
-              <div>
-                <label className="mb-1 block text-[10px] font-mono uppercase tracking-[0.1em] text-ink-4">
-                  Assigner directement un membre TeamMedias (optionnel)
-                </label>
-                <select
-                  value={m.coverageTechnicianId}
-                  onChange={(e) => m.setCoverageTechnicianId(e.target.value)}
-                  className="w-full rounded-btn border border-line px-3 py-2.5 text-sm outline-none"
-                >
-                  <option value="">Laisser en attente — le réseau salarié assignera</option>
-                  {m.technicians.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            {/* Mêmes encarts que sur ordinateur : statut coloré, photo / vidéo séparées et heures, comité directeur. */}
+            <EventCoveragePanels mobile m={m} eventId={event?.id} formDays={formDays} />
 
             <EventScriptField
               mobile
@@ -389,7 +343,7 @@ export function MobileEventModal({
 
       <div className="flex shrink-0 flex-col gap-2 border-t border-line px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)]">
         {isEditing && (
-          <EventCrewBar eventId={event!.id} role={m.role} technicians={m.technicians} coverage={m.coverage} director={m.director} />
+          <EventCrewBar eventId={event!.id} role={m.role} technicians={m.technicians} coverage={m.coverage} director={m.director} requests={m.presenceRequests} />
         )}
         <div className="flex items-center justify-between">
           {isEditing ? (
