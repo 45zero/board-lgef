@@ -9,7 +9,7 @@ import {
   MySingleDaySlot,
   MyPresenceBadge,
 } from "@/components/board/calendar/EventPlanningTab";
-import { EventCoveragePanels } from "@/components/board/calendar/EventCoveragePanels";
+import { CoverageHeaderBadges, EventCoveragePanels } from "@/components/board/calendar/EventCoveragePanels";
 import { eventDays } from "@/lib/board/presence";
 import { useEffect, useRef, useState } from "react";
 import { format, parseISO } from "date-fns";
@@ -172,6 +172,7 @@ export function EventModal({
             <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-white/80">
               {subtitleRange}
               <EventWeather eventId={event?.id} />
+              {isEditing && <CoverageHeaderBadges m={m} eventId={event?.id} formDays={formDays} />}
               {event && <MyPresenceBadge eventId={event.id} multiDay={showPlanning} />}
             </div>
             {isEditing && event!.createdAt && (

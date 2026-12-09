@@ -107,7 +107,7 @@ export function EventCoveragePanels({ m, eventId, formDays, mobile = false }: { 
           {!canEditMedia && !req && <span className="text-[11px] text-ink-3">Demande réservée aux organisateurs et à la coordination médias</span>}
         </div>
 
-        {isEditing && eventId && req && <MediaStatus eventId={eventId} m={m} on={on} days={formDays} />}
+        {isEditing && eventId && req && <MediaStatus m={m} eventId={eventId} days={formDays} />}
 
         {canEditMedia && (
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Couverture demandée">
@@ -200,7 +200,7 @@ export function EventCoveragePanels({ m, eventId, formDays, mobile = false }: { 
             />
           )}
         </div>
-        {isEditing && <DirectorStatus m={m} days={formDays} eventId={eventId} />}
+        {isEditing && <DirectorStatus m={m} eventId={eventId} days={formDays} />}
         {!isEditing && cdOpen && (
           <PersonPicker
             multiple
@@ -235,11 +235,21 @@ function usePresenceHours(eventId: string | undefined, days: string[]) {
   };
 }
 
-function MediaStatus({ eventId, m, on, days }: { eventId: string; m: Modal; on: Record<Kind, boolean>; days: string[] }) {
+/** Photo / vidéo demandées (ancienne demande sans jour = les deux). */
+function kindsOn(m: Modal): Record<Kind, boolean> {
+  const pr = m.presenceRequests;
+  const legacyBoth = (!!m.coverage.request || m.wantsCoverage) && !count(pr.photo) && !count(pr.video);
+  return { photo: legacyBoth || count(pr.photo) > 0, video: legacyBoth || count(pr.video) > 0 };
+}
+
+/** Statut de la couverture (une demande enregistrée) : encadrés par photo / vidéo et qui est présent. */
+function useMediaStatus(m: Modal, eventId: string | undefined, days: string[]): { entries: Entry[]; present: Present[] } {
   const crew = useCoverageCrew(eventId);
   const hoursOf = usePresenceHours(eventId, days);
-  const req = m.coverage.request!;
+  const req = m.coverage.request;
+  if (!eventId || !req) return { entries: [], present: [] };
   const pr = m.presenceRequests;
+  const on = kindsOn(m);
   const techName = (id: string) => m.technicians.find((t) => t.id === id)?.name ?? "—";
 
   const people = [
@@ -263,15 +273,16 @@ function MediaStatus({ eventId, m, on, days }: { eventId: string; m: Modal; on: 
     })),
   ];
 
-  const kinds = (["photo", "video"] as const).filter((k) => on[k]);
-  const byKind = kinds.map((k) => ({
-    k,
-    hours: slotsText(pr[k], days),
-    status: statusOf(
-      people.filter((p) => inKind(p.role, k)).map((p) => p.status),
-      req.status === "rejected"
-    ),
-  }));
+  const byKind = (["photo", "video"] as const)
+    .filter((k) => on[k])
+    .map((k) => ({
+      k,
+      hours: slotsText(pr[k], days),
+      status: statusOf(
+        people.filter((p) => inKind(p.role, k)).map((p) => p.status),
+        req.status === "rejected"
+      ),
+    }));
   // Photo et vidéo aux mêmes heures et au même statut : un seul encadré avec les deux icônes.
   const entries: Entry[] =
     byKind.length === 2 && byKind[0].hours === byKind[1].hours && byKind[0].status === byKind[1].status
@@ -285,15 +296,15 @@ function MediaStatus({ eventId, m, on, days }: { eventId: string; m: Modal; on: 
       for (const k of ["photo", "video"] as const) if (inKind(p.role, k)) Object.assign(fallback, pr[k]);
       return { key: p.key, name: p.name, hours: hoursOf(p.userId, fallback) };
     });
-
-  return <StatusBlock entries={entries} present={present} />;
+  return { entries, present };
 }
 
-function DirectorStatus({ m, days, eventId }: { m: Modal; days: string[]; eventId?: string }) {
+/** Statut du comité directeur : un encadré (heures souhaitées) et les membres présents. */
+function useDirectorStatus(m: Modal, eventId: string | undefined, days: string[]): { entries: Entry[]; present: Present[] } {
   const hoursOf = usePresenceHours(eventId, days);
   const { attendances, directors } = m.director;
   const pr = m.presenceRequests;
-  if (!attendances.length && !count(pr.cd)) return null;
+  if (!eventId || (!attendances.length && !count(pr.cd))) return { entries: [], present: [] };
   const statuses = attendances.map((a) => (a.status === "approved" ? "ok" : a.status === "denied" ? "no" : "wait") as Status);
   const entries: Entry[] = [{ key: "cd", icons: [Crown], what: "Comité directeur", hours: slotsText(pr.cd, days), status: statusOf(statuses) }];
   const present: Present[] = attendances
@@ -303,7 +314,52 @@ function DirectorStatus({ m, days, eventId }: { m: Modal; days: string[]; eventI
       const name = (d && ([d.first_name, d.last_name].filter(Boolean).join(" ") || d.email)) || "Membre CD";
       return { key: a.id, name, hours: hoursOf(a.director_id!, pr.cd) };
     });
+  return { entries, present };
+}
+
+function MediaStatus({ m, eventId, days }: { m: Modal; eventId: string; days: string[] }) {
+  const { entries, present } = useMediaStatus(m, eventId, days);
   return <StatusBlock entries={entries} present={present} />;
+}
+
+function DirectorStatus({ m, eventId, days }: { m: Modal; eventId?: string; days: string[] }) {
+  const { entries, present } = useDirectorStatus(m, eventId, days);
+  return <StatusBlock entries={entries} present={present} />;
+}
+
+/**
+ * Bandeau du haut de la fiche, à côté de la météo : petites pastilles de statut (orange en attente,
+ * vert accepté, rouge refusé) — appareil photo / caméra / « CD » et les heures demandées.
+ */
+export function CoverageHeaderBadges({ m, eventId, formDays }: { m: Modal; eventId?: string; formDays: string[] }) {
+  const media = useMediaStatus(m, eventId, formDays);
+  const cd = useDirectorStatus(m, eventId, formDays);
+  const entries = [...media.entries, ...cd.entries];
+  if (!entries.length) return null;
+  return (
+    <>
+      {entries.map((e) => {
+        const s = STATUS[e.status];
+        const hours = e.hours === "Tout l'événement" ? "" : e.hours;
+        return (
+          <span
+            key={e.key}
+            title={`${e.what} · ${e.hours} — ${s.label}`}
+            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold text-white"
+            style={{ background: s.border }}
+          >
+            {e.key === "cd" ? (
+              <span className="text-[10px] font-extrabold tracking-wide">CD</span>
+            ) : (
+              e.icons.map((Icon, i) => <Icon key={i} size={12} strokeWidth={2.5} className="shrink-0" />)
+            )}
+            {hours && <span className="font-mono">{hours}</span>}
+            <span className="sr-only">{s.label}</span>
+          </span>
+        );
+      })}
+    </>
+  );
 }
 
 /** Encadrés de statut (orange / vert / rouge) avec icônes et heures, puis la présence de qui a accepté. */

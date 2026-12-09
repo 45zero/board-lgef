@@ -9,7 +9,7 @@ import { format, parseISO } from "date-fns";
 import { fr } from "date-fns/locale";
 import { X, Trash2, MapPin, ChevronDown, Video, ClipboardCheck, FileText, MessageSquare, Users, Receipt, Wallet, Map as MapIcon, Sprout } from "lucide-react";
 import { EventScriptField } from "@/components/board/calendar/EventScriptField";
-import { EventCoveragePanels } from "@/components/board/calendar/EventCoveragePanels";
+import { CoverageHeaderBadges, EventCoveragePanels } from "@/components/board/calendar/EventCoveragePanels";
 import { eventDays } from "@/lib/board/presence";
 import { ORG_LABELS, ORG_COLORS } from "@/lib/board/tokens";
 import { type CalendarEvent } from "@/lib/board/calendar";
@@ -119,6 +119,7 @@ export function MobileEventModal({
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-white/80">
           {format(m.start, "EEEE d MMMM", { locale: fr })} — de {m.startTime} à {m.endTime}
           <EventWeather eventId={event?.id} />
+          {isEditing && <CoverageHeaderBadges m={m} eventId={event?.id} formDays={formDays} />}
           {event && <MyPresenceBadge eventId={event.id} multiDay={isMultiDayEvent(event)} />}
         </div>
         {isEditing && event?.createdAt && (
