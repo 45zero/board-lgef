@@ -64,6 +64,8 @@ export interface FiefOverview {
   recipients: string[];
   /** Personnes qui voient l'onglet FIEF (choix possibles des destinataires). */
   candidates: { userId: string; name: string; role: string }[];
+  /** Documents : toutes les membres peuvent partager, ou seulement celles nommées (+ l'équipe). */
+  docs: { membersShare: boolean; sharerIds: string[] };
 }
 
 async function requireManager() {
@@ -143,6 +145,7 @@ export async function getFiefOverview(): Promise<ActionResult<FiefOverview>> {
       },
       functions: fns ?? [],
       recipients: s?.request_recipient_ids ?? [],
+      docs: { membersShare: s?.doc_members_share ?? false, sharerIds: s?.doc_sharer_ids ?? [] },
       candidates: ((cands ?? []) as { user_id: string; first_name: string | null; last_name: string | null; role: string }[]).map((c) => ({
         userId: c.user_id,
         name: `${c.first_name ?? ""} ${c.last_name ?? ""}`.trim() || "Sans nom",
@@ -164,6 +167,25 @@ export async function saveFiefRequestRecipients(userIds: string[]): Promise<Acti
     const unknown = ids.filter((id) => !allowed.has(id));
     if (unknown.length) throw new Error("Une personne choisie ne voit pas l'onglet FIEF : donnez-lui d'abord l'accès au module.");
     const { error } = await service.from("fief_settings").update({ request_recipient_ids: ids, updated_by: me }).eq("id", true);
+    if (error) throw new Error(error.message);
+    return null;
+  });
+}
+
+/**
+ * Qui peut ajouter des documents partagés dans FIEF : toutes les membres (`membersShare`), ou seulement
+ * les membres nommées (`sharerIds`, ex. une salariée de la Ligue sans compte board). L'équipe FIEF : toujours.
+ */
+export async function saveFiefDocSettings(input: { membersShare: boolean; sharerIds: string[] }): Promise<ActionResult<null>> {
+  return toResult(async () => {
+    const me = await requireManager();
+    const ids = [...new Set(input.sharerIds)].filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 500);
+    const service = createServiceClient();
+    if (ids.length) {
+      const { data: found } = await service.from("fief_members").select("user_id").in("user_id", ids);
+      if ((found ?? []).length !== ids.length) throw new Error("Une personne choisie n'est pas membre de FIEF.");
+    }
+    const { error } = await service.from("fief_settings").update({ doc_members_share: !!input.membersShare, doc_sharer_ids: ids, updated_by: me }).eq("id", true);
     if (error) throw new Error(error.message);
     return null;
   });

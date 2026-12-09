@@ -7,7 +7,9 @@ import { documentFolder, getFiefStorage } from "@/lib/fief/storage";
 // les morceaux passent ensuite par /api/fief/documents/chunk), modifier (partage, dossier, nom),
 // supprimer ; dossiers (équipe FIEF). Lectures : fief_documents_list / fief_doc_folders_list.
 // Partage : réservé à l'équipe FIEF, à toutes les membres ou à un public choisi (personnes, fonctions,
-// clubs — sql/2026-11-16_fief_evolutions.sql). Une membre garde ses documents pour elle.
+// clubs — sql/2026-11-16_fief_evolutions.sql). Une membre garde ses documents pour elle, sauf si les réglages
+// FIEF du board l'autorisent à partager (toutes les membres, ou elle nommément) : elle partage alors avec
+// toutes les membres (le choix d'un public restreint reste à l'équipe).
 
 export const maxDuration = 30;
 
@@ -56,6 +58,14 @@ function audienceColumns(a: AudienceInput | undefined) {
   return cols.audience_ids.length + cols.audience_functions.length + cols.audience_clubs.length ? cols : null;
 }
 
+/** Une membre peut-elle partager ses documents ? (réglages FIEF du board ; l'équipe : toujours). */
+async function canShareDocs(actor: FiefActor) {
+  if (actor.manager) return true;
+  if (!actor.member) return false;
+  const { data } = await createServiceClient().from("fief_settings").select("doc_members_share, doc_sharer_ids").eq("id", true).maybeSingle();
+  return !!data && (data.doc_members_share || (data.doc_sharer_ids ?? []).includes(actor.userId));
+}
+
 async function folderName(id: string | null) {
   if (!id) return null;
   const { data } = await createServiceClient().from("fief_doc_folders").select("name").eq("id", id).maybeSingle();
@@ -94,7 +104,8 @@ export async function POST(request: Request) {
     if (input.asTeam && !actor.manager) return fail(403, "Réservé à l'équipe FIEF.");
     const asTeam = actor.manager && (input.asTeam || !actor.member);
     const shared = asTeam || input.shared;
-    if (shared && !actor.manager) return fail(403, "Seule l'équipe FIEF partage des documents : le vôtre reste dans « Mes documents ».");
+    if (shared && !(await canShareDocs(actor))) return fail(403, "Seule l'équipe FIEF partage des documents : le vôtre reste dans « Mes documents ».");
+    if (shared && !actor.manager && input.audience?.audience === "custom") return fail(403, "Le choix des personnes est réservé à l'équipe FIEF.");
     const audience = audienceColumns(input.audience);
     if (!audience) return fail(400, "Choisissez au moins une personne, une fonction ou un club.");
     const fName = await folderName(input.folderId);
@@ -133,7 +144,7 @@ export async function POST(request: Request) {
     if (!doc || (doc.owner_id !== actor.userId && !actor.manager)) return fail(403, "Vous ne pouvez modifier que vos documents.");
     if (doc.as_team && input.shared === false) return fail(400, "Un document de l'équipe reste partagé.");
     const shared = input.shared ?? doc.visibility === "shared";
-    if (shared && doc.visibility !== "shared" && !actor.manager) return fail(403, "Seule l'équipe FIEF partage des documents.");
+    if (shared && doc.visibility !== "shared" && !(await canShareDocs(actor))) return fail(403, "Seule l'équipe FIEF partage des documents.");
     if (input.audience && !actor.manager) return fail(403, "Réservé à l'équipe FIEF.");
     const audience = input.audience ? audienceColumns(input.audience) : null;
     if (input.audience && !audience) return fail(400, "Choisissez au moins une personne, une fonction ou un club.");

@@ -6,8 +6,8 @@ import { MessageCircle, PenSquare } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { ComingSoon, useFiefHref, type FiefMe } from "@/components/fief/ui";
 import { MemberGate } from "@/components/fief/shell";
-import { Avatar, ago, type FeedAuthor } from "@/components/fief/feed";
-import { ChatThread, PeoplePicker, type Conversation } from "@/components/fief/chat";
+import type { FeedAuthor } from "@/components/fief/feed";
+import { ChatThread, ConversationRow, PeoplePicker, applyConversationChange, type Conversation } from "@/components/fief/chat";
 
 // Messagerie privée FIEF (conversations à deux, sql/2026-11-13_fief_social.sql) : liste, nouvelle
 // conversation (annuaire des membres), fil de messages en direct (Realtime, filtré par la RLS).
@@ -29,6 +29,7 @@ function Messages({ me }: { me: FiefMe }) {
   const [convs, setConvs] = useState<Conversation[] | null>(null);
   const [picking, setPicking] = useState(false);
   const [draftTo, setDraftTo] = useState<FeedAuthor | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
 
   const loadConvs = useCallback(async () => {
     const { data } = await createClient().rpc("fief_my_conversations");
@@ -90,40 +91,44 @@ function Messages({ me }: { me: FiefMe }) {
       <div className="grid gap-4 md:grid-cols-[320px_1fr]">
         <div className={`space-y-2 ${showThread ? "hidden md:block" : ""}`}>
           {convs === null && <p className="text-sm text-f-muted">Chargement…</p>}
-          {convs?.length === 0 && (
+          {convs && convs.filter((c) => !!c.archived === showArchived).length === 0 && !showArchived && (
             <ComingSoon
               icon={MessageCircle}
               title="Aucune conversation"
               text="Écrivez à une autre membre depuis « Nouveau message », ou en touchant son nom dans le fil d'actu."
             />
           )}
-          {convs?.map((c) => (
-            <button
-              key={c.id}
-              onClick={() => {
-                setDraftTo(null);
-                router.push(href(`/messages?c=${c.id}`));
-              }}
-              className={`flex w-full items-center gap-3 rounded-2xl p-3 text-left border border-f-border ${
-                c.id === convParam ? "bg-f-accent text-white" : "bg-f-surface hover:ring-2 hover:ring-f-accent/15"
-              }`}
-            >
-              <Avatar author={c.other} size={44} />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className="truncate font-bold">{c.other.name}</span>
-                  <span className={`shrink-0 text-[11px] ${c.id === convParam ? "text-white/70" : "text-f-faint"}`}>{ago(c.last_at)}</span>
-                </span>
-                <span
-                  className={`block truncate text-sm ${c.id === convParam ? "text-white/80" : c.unread ? "font-semibold text-f-text" : "text-f-muted"}`}
-                >
-                  {c.last_mine ? "Vous : " : ""}
-                  {c.last_body ?? "Nouvelle conversation"}
-                </span>
-              </span>
-              {c.unread > 0 && c.id !== convParam && <span className="rounded-full bg-[#D7262E] px-2 text-xs font-bold leading-5 text-white">{c.unread}</span>}
+          {showArchived && (
+            <button onClick={() => setShowArchived(false)} className="flex items-center gap-1.5 px-1 text-sm font-bold text-f-link">
+              ← Discussions
             </button>
-          ))}
+          )}
+          {convs
+            ?.filter((c) => !!c.archived === showArchived)
+            .map((c) => (
+              <ConversationRow
+                key={c.id}
+                c={c}
+                active={c.id === convParam}
+                onOpen={() => {
+                  setDraftTo(null);
+                  router.push(href(`/messages?c=${c.id}`));
+                }}
+                onChanged={(change) => {
+                  setConvs((prev) => applyConversationChange(prev ?? [], change));
+                  if (change.removed && c.id === convParam) router.push(href("/messages"));
+                  window.setTimeout(() => void loadConvs(), 800);
+                }}
+              />
+            ))}
+          {!showArchived && !!convs?.some((c) => c.archived) && (
+            <button
+              onClick={() => setShowArchived(true)}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl px-3 py-2.5 text-sm font-semibold text-f-muted hover:bg-f-surface"
+            >
+              Discussions archivées ({convs.filter((c) => c.archived).length})
+            </button>
+          )}
         </div>
 
         {showThread ? (

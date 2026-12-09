@@ -403,6 +403,8 @@ export type Database = {
           parental_consent_under: number
           charter_text: string | null
           request_recipient_ids: string[]
+          doc_members_share: boolean
+          doc_sharer_ids: string[]
           updated_by: string | null
           updated_at: string
         }
@@ -413,6 +415,8 @@ export type Database = {
           parental_consent_under?: number
           charter_text?: string | null
           request_recipient_ids?: string[]
+          doc_members_share?: boolean
+          doc_sharer_ids?: string[]
           updated_by?: string | null
           updated_at?: string
         }
@@ -422,6 +426,8 @@ export type Database = {
           parental_consent_under?: number
           charter_text?: string | null
           request_recipient_ids?: string[]
+          doc_members_share?: boolean
+          doc_sharer_ids?: string[]
           updated_by?: string | null
           updated_at?: string
         }
@@ -664,15 +670,28 @@ export type Database = {
         Relationships: []
       }
       fief_conversation_members: {
-        Row: { conversation_id: string; user_id: string; last_read_at: string }
-        Insert: { conversation_id: string; user_id: string; last_read_at?: string }
-        Update: { last_read_at?: string }
+        Row: { conversation_id: string; user_id: string; last_read_at: string; archived_at: string | null; cleared_at: string | null }
+        Insert: { conversation_id: string; user_id: string; last_read_at?: string; archived_at?: string | null; cleared_at?: string | null }
+        Update: { last_read_at?: string; archived_at?: string | null; cleared_at?: string | null }
         Relationships: []
       }
       fief_messages: {
-        Row: { id: string; conversation_id: string; sender_id: string; body: string; created_at: string }
-        Insert: { id?: string; conversation_id: string; sender_id: string; body: string }
-        Update: { body?: string }
+        Row: { id: string; conversation_id: string; sender_id: string; body: string; created_at: string; reply_to: string | null; deleted_at: string | null }
+        Insert: { id?: string; conversation_id: string; sender_id: string; body: string; reply_to?: string | null }
+        Update: { body?: string; deleted_at?: string | null }
+        Relationships: []
+      }
+      // FIEF messagerie (sql/2026-12-09_fief_messages_documents.sql) — ajout manuel.
+      fief_message_hidden: {
+        Row: { message_id: string; user_id: string }
+        Insert: { message_id: string; user_id: string }
+        Update: { message_id?: string; user_id?: string }
+        Relationships: []
+      }
+      fief_message_reactions: {
+        Row: { message_id: string; user_id: string; created_at: string }
+        Insert: { message_id: string; user_id: string }
+        Update: { message_id?: string; user_id?: string }
         Relationships: []
       }
       // FIEF lot 4 (sql/2026-11-13_fief_documents.sql) — ajout manuel.

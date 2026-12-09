@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Bell, CheckCheck } from "lucide-react";
+import { Bell, Check, CheckCheck, Trash2 } from "lucide-react";
 import { useLive, type BoardNotification } from "@/components/board/live/LiveProvider";
 import { useOpenEvent } from "@/components/board/calendar/EventOpener";
 import { useOpenTeamCard } from "@/components/board/team/TeamCardOpener";
@@ -20,9 +20,10 @@ const ago = (iso: string) => {
 /**
  * Cloche des notifications : compteur des non lues en direct, liste des 30 dernières. Un clic
  * marque comme lu et ouvre l'événement (ou la carte de l'Espace Team, ou le signalement) concerné.
+ * Chaque ligne peut aussi être marquée comme lue ou supprimée seule ; en haut, tout marquer / tout supprimer.
  */
 export function NotificationBell({ variant = "desktop" }: { variant?: "desktop" | "mobile" }) {
-  const { notifications, unread, markRead, markAllRead } = useLive();
+  const { notifications, unread, markRead, markAllRead, removeNotifications } = useLive();
   const { open: openEvent } = useOpenEvent();
   const { open: openTeamCard } = useOpenTeamCard();
   const [open, setOpen] = useState(false);
@@ -102,30 +103,65 @@ export function NotificationBell({ variant = "desktop" }: { variant?: "desktop" 
             <span className="text-sm font-bold text-ink">
               Notifications{unread > 0 && <span className="ml-1.5 text-xs font-semibold text-red">{unread} non lue{unread > 1 ? "s" : ""}</span>}
             </span>
-            {unread > 0 && (
-              <button onClick={() => void markAllRead()} className="flex items-center gap-1 text-xs font-semibold text-link hover:underline">
-                <CheckCheck size={13} /> Tout marquer comme lu
-              </button>
-            )}
+            <div className="flex items-center gap-3">
+              {unread > 0 && (
+                <button onClick={() => void markAllRead()} className="flex items-center gap-1 text-xs font-semibold text-link hover:underline">
+                  <CheckCheck size={13} /> Tout marquer comme lu
+                </button>
+              )}
+              {notifications.length > 0 && (
+                <button
+                  onClick={() => window.confirm("Supprimer toutes les notifications ?") && void removeNotifications()}
+                  className="flex items-center gap-1 text-xs font-semibold text-red hover:underline"
+                >
+                  <Trash2 size={13} /> Tout supprimer
+                </button>
+              )}
+            </div>
           </div>
           <div className="max-h-[min(480px,70vh)] overflow-y-auto">
             {notifications.length === 0 && <p className="p-6 text-center text-sm text-ink-4">Aucune notification.</p>}
             {notifications.map((n) => (
-              <button
+              <div
                 key={n.id}
-                onClick={() => click(n)}
-                className={`flex w-full items-start gap-2.5 border-b border-line px-4 py-3 text-left last:border-b-0 hover:bg-hover ${n.read ? "" : "bg-sel-bg/40"}`}
+                className={`group flex items-start border-b border-line last:border-b-0 hover:bg-hover ${n.read ? "" : "bg-sel-bg/40"}`}
               >
-                <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? "bg-transparent" : "bg-red"}`} />
-                <span className="min-w-0 flex-1">
-                  <span className={`block text-sm ${n.read ? "font-semibold text-ink-2" : "font-bold text-ink"}`}>{n.title}</span>
-                  <span className="block text-xs text-ink-3">{n.message}</span>
-                  <span className="mt-0.5 block text-[10px] text-ink-4">
-                    {ago(n.created_at)}
-                    {n.actor_name ? ` · ${n.actor_name}` : ""}
+                <button onClick={() => click(n)} className="flex min-w-0 flex-1 items-start gap-2.5 py-3 pl-4 text-left">
+                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? "bg-transparent" : "bg-red"}`} />
+                  <span className="min-w-0 flex-1">
+                    <span className={`block text-sm ${n.read ? "font-semibold text-ink-2" : "font-bold text-ink"}`}>{n.title}</span>
+                    <span className="block text-xs text-ink-3">{n.message}</span>
+                    <span className="mt-0.5 block text-[10px] text-ink-4">
+                      {ago(n.created_at)}
+                      {n.actor_name ? ` · ${n.actor_name}` : ""}
+                    </span>
                   </span>
-                </span>
-              </button>
+                </button>
+                <div
+                  className={`flex shrink-0 items-center gap-0.5 py-2.5 pl-1 pr-2 ${
+                    mobile ? "" : "opacity-0 focus-within:opacity-100 group-hover:opacity-100"
+                  }`}
+                >
+                  {!n.read && (
+                    <button
+                      onClick={() => void markRead(n.id)}
+                      title="Marquer comme lu"
+                      aria-label="Marquer comme lu"
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-ink-3 hover:bg-card hover:text-link"
+                    >
+                      <Check size={15} />
+                    </button>
+                  )}
+                  <button
+                    onClick={() => void removeNotifications([n.id])}
+                    title="Supprimer"
+                    aria-label="Supprimer la notification"
+                    className="flex h-7 w-7 items-center justify-center rounded-full text-ink-3 hover:bg-card hover:text-red"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
             ))}
           </div>
         </div>

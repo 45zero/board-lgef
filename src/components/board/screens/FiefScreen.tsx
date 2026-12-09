@@ -48,6 +48,7 @@ import {
   refuseFiefApplication,
   saveFiefFunction,
   saveFiefRequestRecipients,
+  saveFiefDocSettings,
   getFiefAdmins,
   setFiefAdmin,
   type FiefAdminsState,
@@ -711,6 +712,7 @@ function SettingsTab({ overview, onSaved }: { overview: FiefOverview; onSaved: (
       </section>
 
       <AdminsSection onSaved={onSaved} />
+      <DocSharersSection overview={overview} onSaved={onSaved} />
       <RecipientsSection overview={overview} onSaved={onSaved} />
 
       <section className="space-y-3 rounded-card border border-line bg-card p-4">
@@ -945,6 +947,94 @@ function AdminsSection({ onSaved }: { onSaved: () => void }) {
 }
 
 /** Qui reçoit les alertes « nouvelle demande d'adhésion » (notification du board, avec push / e-mail selon ses réglages). */
+/** Documents : ajout de documents partagés par toutes les membres, ou par des membres nommées. */
+function DocSharersSection({ overview, onSaved }: { overview: FiefOverview; onSaved: () => void }) {
+  const [membersShare, setMembersShare] = useState(overview.docs.membersShare);
+  const [ids, setIds] = useState<string[]>(overview.docs.sharerIds);
+  const [members, setMembers] = useState<FiefMemberRow[] | null>(null);
+  const [q, setQ] = useState("");
+  const [state, setState] = useState<{ busy: boolean; msg: string | null; ok: boolean }>({ busy: false, msg: null, ok: true });
+  useEffect(() => {
+    listFiefMembers().then((r) => setMembers(r.ok ? r.data.filter((m) => m.status === "active") : []));
+  }, []);
+  const dirty = membersShare !== overview.docs.membersShare || [...ids].sort().join() !== [...overview.docs.sharerIds].sort().join();
+  const fold = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const chosen = (members ?? []).filter((m) => ids.includes(m.userId));
+  const found =
+    q.trim().length >= 2 ? (members ?? []).filter((m) => !ids.includes(m.userId) && fold(`${m.firstName} ${m.lastName} ${m.clubName ?? ""}`).includes(fold(q.trim()))).slice(0, 8) : [];
+
+  const save = async () => {
+    setState({ busy: true, msg: null, ok: true });
+    const r = await saveFiefDocSettings({ membersShare, sharerIds: ids });
+    setState({ busy: false, msg: r.ok ? "Réglage enregistré." : r.error, ok: r.ok });
+    if (r.ok) onSaved();
+  };
+
+  return (
+    <section className="space-y-3 rounded-card border border-line bg-card p-4">
+      <h2 className="font-extrabold text-ink">Documents</h2>
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <p className="text-sm font-semibold text-ink">Les membres ajoutent des documents partagés</p>
+          <p className="text-xs text-ink-3">
+            Activé : toutes les membres peuvent partager un document avec tout le réseau. Désactivé : seules l&apos;équipe FIEF et les personnes ci-dessous.
+            «&nbsp;Mes documents&nbsp;» (gardés pour soi) reste ouvert à toutes.
+          </p>
+        </div>
+        <Toggle on={membersShare} onClick={() => setMembersShare((v) => !v)} />
+      </div>
+      <div>
+        <p className="mb-1.5 text-sm font-semibold text-ink">Autorisées même si c&apos;est désactivé</p>
+        <div className="flex flex-wrap gap-1.5">
+          {chosen.map((m) => (
+            <span key={m.userId} className="flex items-center gap-1 rounded-full bg-sel-bg py-1 pl-2.5 pr-1 text-xs font-semibold text-link">
+              {m.firstName} {m.lastName}
+              <button onClick={() => setIds((p) => p.filter((x) => x !== m.userId))} aria-label={`Retirer ${m.firstName} ${m.lastName}`} className="rounded-full p-0.5 hover:bg-white/60">
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+          {members && chosen.length === 0 && <span className="text-xs text-ink-3">Personne pour l&apos;instant.</span>}
+        </div>
+        <div className="relative mt-2">
+          <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Ajouter une membre (nom ou club)"
+            className="w-full rounded-btn border border-line bg-card py-2 pl-8 pr-3 text-sm text-ink outline-none focus:border-line-strong"
+          />
+          {found.length > 0 && (
+            <div className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden rounded-btn border border-line bg-card shadow-modal">
+              {found.map((m) => (
+                <button
+                  key={m.userId}
+                  onClick={() => {
+                    setIds((p) => [...p, m.userId]);
+                    setQ("");
+                  }}
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-hover"
+                >
+                  <span className="font-semibold text-ink">
+                    {m.firstName} {m.lastName}
+                  </span>
+                  {m.clubName && <span className="truncate text-xs text-ink-3">{m.clubName}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="flex items-center gap-3">
+        <button disabled={state.busy || !dirty} onClick={() => void save()} className="rounded-btn bg-navy px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+          {state.busy ? "Enregistrement…" : "Enregistrer"}
+        </button>
+        {state.msg && <span className={`text-xs font-semibold ${state.ok ? "text-good" : "text-bad"}`}>{state.msg}</span>}
+      </div>
+    </section>
+  );
+}
+
 function RecipientsSection({ overview, onSaved }: { overview: FiefOverview; onSaved: () => void }) {
   const [ids, setIds] = useState<string[]>(overview.recipients);
   const [state, setState] = useState<{ busy: boolean; msg: string | null; ok: boolean }>({ busy: false, msg: null, ok: true });

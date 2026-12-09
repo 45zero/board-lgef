@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Bell, CalendarDays, FileText, Heart, Home, LogOut, Maximize2, MessageCircle, Minus, Monitor, Moon, Plus, PlusSquare, Search, Settings, Sun, X } from "lucide-react";
-import { ChatThread, PeoplePicker } from "@/components/fief/chat";
+import { ChatThread, ConversationRow, PeoplePicker, applyConversationChange } from "@/components/fief/chat";
 import { useAuth } from "@/contexts/AuthContext";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar, type FeedAuthor } from "@/components/fief/feed";
@@ -91,6 +91,7 @@ interface ConversationLite {
   last_body: string | null;
   last_at: string;
   last_mine: boolean;
+  archived?: boolean;
 }
 
 function useConversations() {
@@ -515,7 +516,21 @@ function ChatDock({
   // Nouveau message : « + » à côté de « Discussions » → choix de la destinataire → fenêtre de chat.
   const [picking, setPicking] = useState(false);
   const [draft, setDraft] = useState<FeedAuthor | null>(null);
+  // Archivage / suppression : appliqués tout de suite, puis la liste est rechargée.
+  const [changes, setChanges] = useState<{ id: string; removed?: boolean; archived?: boolean }[]>([]);
+  const [showArchived, setShowArchived] = useState(false);
+  const shown = changes.reduce(applyConversationChange, convs);
+  const inbox = shown.filter((c) => !c.archived);
+  const archived = shown.filter((c) => c.archived);
   if (current === "/messages") return null;
+
+  const changed = (change: { id: string; removed?: boolean; archived?: boolean }) => {
+    setChanges((prev) => [...prev, change]);
+    window.setTimeout(() => {
+      onChanged();
+      window.setTimeout(() => setChanges((prev) => prev.filter((c) => c !== change)), 1500);
+    }, 600);
+  };
 
   const startWith = (person: FeedAuthor) => {
     setPicking(false);
@@ -609,7 +624,7 @@ function ChatDock({
             </div>
           </div>
           <div className="flex-1 overflow-y-auto px-2 pb-2">
-            {convs.length === 0 && (
+            {inbox.length === 0 && (
               <p className="px-2 py-6 text-center text-sm text-f-muted">
                 Aucune discussion.{" "}
                 <button onClick={() => setPicking(true)} className="font-semibold text-f-link hover:underline">
@@ -617,20 +632,21 @@ function ChatDock({
                 </button>
               </p>
             )}
-            {convs.map((c) => (
-              <button key={c.id} onClick={() => setActive(c)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-f-subtle">
-                <Avatar author={c.other} size={48} />
-                <span className="min-w-0 flex-1">
-                  <span className={`block truncate text-[15px] ${c.unread ? "font-extrabold" : "font-semibold"}`}>{c.other.name}</span>
-                  <span className={`block truncate text-[13px] ${c.unread ? "font-bold text-f-text" : "text-f-muted"}`}>
-                    {c.last_mine ? "Vous : " : ""}
-                    {c.last_body ?? "Nouvelle conversation"}
-                  </span>
-                </span>
-                {c.unread > 0 && <span className="h-3 w-3 shrink-0 rounded-full bg-f-accent" />}
-              </button>
+            {(showArchived ? archived : inbox).map((c) => (
+              <ConversationRow key={c.id} c={c} variant="plain" size={48} onOpen={() => setActive(c)} onChanged={changed} />
             ))}
+            {archived.length > 0 && (
+              <button
+                onClick={() => setShowArchived((v) => !v)}
+                className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-f-muted hover:bg-f-subtle"
+              >
+                {showArchived ? `← Discussions` : `Archivées (${archived.length})`}
+              </button>
+            )}
           </div>
+          <Link href={href("/messages")} className="border-t border-f-border px-4 py-2.5 text-center text-sm font-bold text-f-link hover:bg-f-subtle">
+            Ouvrir le centre des messages
+          </Link>
         </div>
       )}
       {picking && <PeoplePicker meId={me.userId} onPick={startWith} onClose={() => setPicking(false)} />}
@@ -644,7 +660,7 @@ function ChatDock({
         </span>
         <span className="font-extrabold">Messages</span>
         <span className="flex -space-x-2">
-          {convs.slice(0, 3).map((c) => (
+          {inbox.slice(0, 3).map((c) => (
             <span key={c.id} className="rounded-full ring-2 ring-f-surface">
               <Avatar author={c.other} size={28} />
             </span>
@@ -714,7 +730,8 @@ function MobileBottomNav({ me, unreadMessages }: { me: FiefMe; unreadMessages: n
 export function MemberShell({ me, children }: { me: FiefMe; children: ReactNode }) {
   const unreadNotifs = useFiefUnread();
   const { convs, refresh: refreshConvs } = useConversations();
-  const unreadMessages = convs.filter((c) => c.unread > 0).length;
+  // Les discussions archivées ne comptent pas dans la pastille (comme WhatsApp).
+  const unreadMessages = convs.filter((c) => c.unread > 0 && !c.archived).length;
   useFiefTheme(); // applique le thème choisi (et suit le téléphone en « Auto »)
   const [chatPanel, setChatPanel] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);

@@ -214,7 +214,8 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       const gone = new Set(ids ?? notifications.map((n) => n.id));
       const unreadGone = notifications.filter((n) => gone.has(n.id) && !n.read).length;
       setNotifications((prev) => prev.filter((n) => !gone.has(n.id)));
-      setUnread((u) => Math.max(0, u - unreadGone));
+      // Sans ids, tout est supprimé en base (pas seulement les 30 chargées) : plus aucune non lue.
+      setUnread((u) => (ids ? Math.max(0, u - unreadGone) : 0));
       let query = createClient().from("notifications").update({ is_deleted: true, read: true }).eq("user_id", userId);
       if (ids) query = query.in("id", ids);
       await query;

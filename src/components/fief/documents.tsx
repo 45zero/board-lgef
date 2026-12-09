@@ -12,6 +12,8 @@ import {
   FileVideo,
   Folder,
   FolderPlus,
+  LayoutGrid,
+  List,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -60,18 +62,47 @@ interface Doc {
 const docSel = (d: Doc): FiefAudienceSel => ({ ids: d.audience_ids ?? [], functions: d.audience_functions ?? [], clubs: d.audience_clubs ?? [] });
 const audiencePayload = (custom: boolean, sel: FiefAudienceSel) => (custom ? { audience: "custom", ...sel } : { audience: "all" });
 
-/** La personne connectée est-elle de l'équipe FIEF (seule à pouvoir partager) ? */
-function useIsFiefManager(team: boolean) {
-  const [manager, setManager] = useState(team);
+/**
+ * Droits de la personne connectée : `manager` (équipe FIEF : dossiers, public restreint) et `canShare`
+ * (partager avec toutes les membres : l'équipe, ou une membre autorisée dans les réglages FIEF du board).
+ */
+function useDocRights(team: boolean) {
+  const [rights, setRights] = useState({ manager: team, canShare: team });
   useEffect(() => {
     if (team) return;
     let alive = true;
-    void Promise.resolve(createClient().rpc("fief_is_manager")).then(({ data }) => alive && setManager(data === true));
+    const supabase = createClient();
+    void Promise.all([supabase.rpc("fief_is_manager"), supabase.rpc("fief_can_share_docs")]).then(([m, c]) => {
+      if (alive) setRights({ manager: m.data === true, canShare: m.data === true || c.data === true });
+    });
     return () => {
       alive = false;
     };
   }, [team]);
-  return manager;
+  return rights;
+}
+
+type DocView = "grid" | "list";
+const VIEW_KEY = "fief:documents-view";
+
+/** Affichage en grille ou en liste, gardé sur l'appareil. */
+function useDocView(): [DocView, (v: DocView) => void] {
+  const [view, setView] = useState<DocView>(() => {
+    try {
+      return typeof window !== "undefined" && window.localStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid";
+    } catch {
+      return "grid";
+    }
+  });
+  const set = (v: DocView) => {
+    setView(v);
+    try {
+      window.localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* stockage indisponible : le choix vaut pour la session */
+    }
+  };
+  return [view, set];
 }
 
 const CHUNK = 4 * 1024 * 1024; // multiple de 256 Kio (exigence du Drive), sous la limite de 4,5 Mo des fonctions
@@ -155,7 +186,8 @@ export function DocumentsView({ team = false, driveUrl }: { team?: boolean; driv
   const [uploading, setUploading] = useState(false);
   const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const canShare = useIsFiefManager(team);
+  const { manager, canShare } = useDocRights(team);
+  const [view, setView] = useDocView();
 
   useEffect(() => {
     createClient()
@@ -217,19 +249,39 @@ export function DocumentsView({ team = false, driveUrl }: { team?: boolean; driv
             ))}
           </div>
         )}
-        <button onClick={() => setUploading(true)} className="ml-auto flex items-center gap-2 rounded-xl bg-f-accent px-3.5 py-2 text-sm font-bold text-white">
+        <div className="ml-auto flex rounded-xl border border-f-border bg-f-surface p-0.5" role="group" aria-label="Affichage">
+          {(
+            [
+              { v: "grid", label: "Grille", icon: LayoutGrid },
+              { v: "list", label: "Liste", icon: List },
+            ] as const
+          ).map((o) => (
+            <button
+              key={o.v}
+              onClick={() => setView(o.v)}
+              aria-label={`Affichage en ${o.label.toLowerCase()}`}
+              aria-pressed={view === o.v}
+              title={o.label}
+              className={`rounded-lg p-1.5 ${view === o.v ? "bg-f-subtle text-f-accent" : "text-f-muted hover:text-f-text"}`}
+            >
+              <o.icon size={18} />
+            </button>
+          ))}
+        </div>
+        <button onClick={() => setUploading(true)} className="flex items-center gap-2 rounded-xl bg-f-accent px-3.5 py-2 text-sm font-bold text-white">
           <Upload size={16} /> {team ? "Déposer un document" : "Ajouter un document"}
         </button>
       </div>
       {error && <p className="rounded-xl bg-f-danger-bg px-3 py-2 text-sm text-f-danger">{error}</p>}
 
       {tab === "shared" && !folderId && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className={view === "grid" ? "grid gap-3 sm:grid-cols-2 lg:grid-cols-3" : "flex flex-col gap-1.5"}>
           {folders === null && <Loader2 className="animate-spin text-f-muted" />}
-          <FolderCard name="Tous les documents" count={(folders ?? []).reduce((n, f) => n + f.shared_count, 0)} onOpen={() => setFolderId("all")} />
+          <FolderCard compact={view === "list"} name="Tous les documents" count={(folders ?? []).reduce((n, f) => n + f.shared_count, 0)} onOpen={() => setFolderId("all")} />
           {folders?.map((f) => (
             <FolderCard
               key={f.id}
+              compact={view === "list"}
               name={f.name}
               count={f.shared_count}
               onOpen={() => setFolderId(f.id)}
@@ -265,9 +317,21 @@ export function DocumentsView({ team = false, driveUrl }: { team?: boolean; driv
               {tab === "mine" ? "Vous n'avez pas encore ajouté de document." : "Aucun document dans ce dossier pour l'instant."}
             </div>
           )}
-          {list?.map((d) => (
-            <DocRow key={d.id} doc={d} folders={folders ?? []} canManage={d.mine || team} canShare={canShare} showVisibility={tab === "mine" || canShare} onChanged={refresh} />
-          ))}
+          <div className={view === "grid" ? "grid gap-3 sm:grid-cols-2 lg:grid-cols-3" : "space-y-2"}>
+            {list?.map((d) => (
+              <DocRow
+                key={d.id}
+                doc={d}
+                tile={view === "grid"}
+                folders={folders ?? []}
+                canManage={d.mine || team}
+                canShare={canShare}
+                manager={manager}
+                showVisibility={tab === "mine" || manager}
+                onChanged={refresh}
+              />
+            ))}
+          </div>
         </div>
       )}
 
@@ -276,6 +340,7 @@ export function DocumentsView({ team = false, driveUrl }: { team?: boolean; driv
           folders={folders ?? []}
           team={team}
           canShare={canShare}
+          manager={manager}
           defaultFolder={folderId && folderId !== "all" ? folderId : null}
           defaultShared={team || (canShare && tab === "shared")}
           onClose={() => setUploading(false)}
@@ -286,11 +351,26 @@ export function DocumentsView({ team = false, driveUrl }: { team?: boolean; driv
   );
 }
 
-function FolderCard({ name, count, onOpen, onRename, onDelete }: { name: string; count: number; onOpen: () => void; onRename?: () => void; onDelete?: () => void }) {
+function FolderCard({
+  name,
+  count,
+  compact = false,
+  onOpen,
+  onRename,
+  onDelete,
+}: {
+  name: string;
+  count: number;
+  /** Affichage en liste : ligne plus basse. */
+  compact?: boolean;
+  onOpen: () => void;
+  onRename?: () => void;
+  onDelete?: () => void;
+}) {
   return (
-    <div className="flex items-center gap-3 rounded-2xl bg-f-surface p-4 border border-f-border hover:ring-2 hover:ring-f-accent/15">
+    <div className={`flex items-center gap-3 border border-f-border bg-f-surface hover:ring-2 hover:ring-f-accent/15 ${compact ? "rounded-xl px-3 py-2" : "rounded-2xl p-4"}`}>
       <button onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-        <Folder size={34} className="shrink-0 fill-[#F5B83D] text-[#E0A12A]" />
+        <Folder size={compact ? 24 : 34} className="shrink-0 fill-[#F5B83D] text-[#E0A12A]" />
         <span className="min-w-0">
           <span className="block truncate font-extrabold">{name}</span>
           <span className="text-sm text-f-muted">
@@ -332,16 +412,21 @@ function DriveLink({ driveUrl }: { driveUrl: () => Promise<string | null> }) {
 
 function DocRow({
   doc,
+  tile = false,
   folders,
   canManage,
   canShare,
+  manager,
   showVisibility,
   onChanged,
 }: {
   doc: Doc;
+  /** Affichage en grille : carte (icône, nom, puis actions). */
+  tile?: boolean;
   folders: DocFolder[];
   canManage: boolean;
   canShare: boolean;
+  manager: boolean;
   showVisibility: boolean;
   onChanged: () => void;
 }) {
@@ -361,18 +446,18 @@ function DocRow({
   };
   const url = `/api/fief/documents/${doc.id}`;
   return (
-    <div className="rounded-2xl bg-f-surface p-3 border border-f-border">
-      <div className="flex items-center gap-3">
+    <div className={`rounded-2xl border border-f-border bg-f-surface p-3 ${tile ? "flex h-full flex-col" : ""}`}>
+      <div className={tile ? "flex flex-1 flex-wrap items-center gap-x-1 gap-y-2" : "flex items-center gap-3"}>
         <TypeIcon mime={doc.mime_type} />
-        <div className="min-w-0 flex-1">
+        <div className={tile ? "ml-2 min-w-0 flex-1 basis-[calc(100%-4rem)] self-start" : "min-w-0 flex-1"}>
           <p className="truncate font-bold">{doc.name}</p>
           <p className="truncate text-xs text-f-muted">{[size(doc.size_bytes), doc.author.name, ago(doc.created_at), showVisibility ? null : doc.folder_name].filter(Boolean).join(" · ")}</p>
           {doc.description && <p className="mt-0.5 line-clamp-2 text-sm text-f-text">{doc.description}</p>}
         </div>
         {showVisibility && (
-          <span className={`hidden rounded-full px-2 py-0.5 text-[11px] font-semibold sm:inline ${doc.visibility === "shared" ? "bg-f-success-bg text-f-success" : "bg-f-subtle text-f-muted"}`}>
+          <span className={`${tile ? "mr-auto max-w-[60%] truncate" : "hidden sm:inline"} rounded-full px-2 py-0.5 text-[11px] font-semibold ${doc.visibility === "shared" ? "bg-f-success-bg text-f-success" : "bg-f-subtle text-f-muted"}`}>
             {doc.visibility === "shared"
-              ? `${doc.audience === "custom" ? (canShare ? selLabel(docSel(doc)) : "Partagé avec vous") : "Toutes les membres"}${doc.folder_name ? ` · ${doc.folder_name}` : ""}`
+              ? `${doc.audience === "custom" ? (manager ? selLabel(docSel(doc)) : "Partagé avec vous") : "Toutes les membres"}${doc.folder_name ? ` · ${doc.folder_name}` : ""}`
               : "Pour moi"}
           </span>
         )}
@@ -396,7 +481,7 @@ function DocRow({
                     <Share2 size={15} /> {doc.visibility === "shared" ? "Ne plus partager (garder pour moi)" : "Partager avec toutes les membres"}
                   </button>
                 )}
-                {canShare && (
+                {manager && (
                   <button
                     onClick={() => {
                       setMenu(false);
@@ -407,7 +492,7 @@ function DocRow({
                     <Users size={15} /> {doc.visibility === "shared" ? "Changer qui le voit…" : "Partager avec certaines personnes…"}
                   </button>
                 )}
-                {canShare && doc.visibility === "shared" && doc.audience === "custom" && (
+                {manager && doc.visibility === "shared" && doc.audience === "custom" && (
                   <button onClick={() => void run({ action: "update", id: doc.id, audience: { audience: "all" } })} className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-f-bg">
                     <Share2 size={15} /> Ouvrir à toutes les membres
                   </button>
@@ -464,6 +549,7 @@ function UploadDialog({
   folders,
   team,
   canShare,
+  manager,
   defaultFolder,
   defaultShared,
   onClose,
@@ -472,6 +558,7 @@ function UploadDialog({
   folders: DocFolder[];
   team: boolean;
   canShare: boolean;
+  manager: boolean;
   defaultFolder: string | null;
   defaultShared: boolean;
   onClose: () => void;
@@ -497,7 +584,7 @@ function UploadDialog({
         const share = canShare && (team || shared);
         await uploadFile(
           f,
-          { folderId, shared: share, description: files.length === 1 ? description : "", asTeam: team, ...(share ? { audience: audiencePayload(custom, sel) } : {}) },
+          { folderId, shared: share, description: files.length === 1 ? description : "", asTeam: team, ...(share ? { audience: audiencePayload(manager && custom, sel) } : {}) },
           (p) => setProgress((prev) => ({ ...prev, [f.name]: p }))
         );
         setProgress((prev) => ({ ...prev, [f.name]: 1 }));
@@ -576,7 +663,7 @@ function UploadDialog({
           <div className="mt-4 grid grid-cols-2 gap-2">
             {[
               { v: false, label: "Garder pour moi", hint: "Dans « Mes documents »" },
-              { v: true, label: "Partager", hint: "Avec les membres choisies" },
+              { v: true, label: "Partager", hint: manager ? "Avec les membres choisies" : "Avec toutes les membres" },
             ].map((o) => (
               <button key={o.label} onClick={() => setShared(o.v)} className={`rounded-xl border-2 px-3 py-2.5 text-left ${shared === o.v ? "border-f-accent bg-f-subtle" : "border-f-border"}`}>
                 <span className="block text-sm font-bold">{o.label}</span>
@@ -585,7 +672,7 @@ function UploadDialog({
             ))}
           </div>
         )}
-        {canShare && (team || shared) && (
+        {manager && (team || shared) && (
           <div className="mt-3">
             <span className="mb-1.5 block text-[13px] font-semibold">Qui le voit ?</span>
             <div className="grid grid-cols-2 gap-2">
@@ -618,7 +705,7 @@ function UploadDialog({
         )}
         <button
           onClick={() => void send()}
-          disabled={busy || !files.length || tooBig.length > 0 || (custom && !selCount(sel))}
+          disabled={busy || !files.length || tooBig.length > 0 || (manager && custom && !selCount(sel))}
           className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-f-accent px-4 py-3 text-[15px] font-bold text-white disabled:opacity-50"
         >
           {busy ? <Loader2 size={18} className="animate-spin" /> : <Upload size={18} />} {busy ? "Envoi en cours…" : "Envoyer"}
